@@ -12,6 +12,9 @@
 #ifdef HID_TELEPHONY
 #include "hid_telephony.h"
 #endif
+#ifdef HEAD_LINK
+#include "head_link.h"
+#endif
 
 /* Global USB device handle (only used here) */
 static usbd_device *usbdev;
@@ -138,6 +141,9 @@ int main(void)
         live_led_update();
 #ifdef HID_TELEPHONY
         hid_tel_poll(usbdev);
+#endif
+#ifdef HEAD_LINK
+        head_link_poll(usbdev);
 #endif
     }
 

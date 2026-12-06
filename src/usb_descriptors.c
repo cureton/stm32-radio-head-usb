@@ -18,8 +18,14 @@
 #else
 #define HID_INTERFACES 0
 #endif
+#ifdef HEAD_LINK
+#define HEAD_LINK_BCD 2
+#else
+#define HEAD_LINK_BCD 0
+#endif
 
 #include "audio_ep_next_frame.h"
+#include "usb_in_ep.h"
 #include "audio_adc.h"
 #include "trace.h"
 
@@ -48,11 +54,12 @@ const struct usb_device_descriptor dev_descriptor = {
     .idVendor           = 0x1209, /* pid.codes community VID */
     .idProduct          = 0x0002, /* your PID */
     /* Bump when descriptors change: Windows caches them per VID/PID/bcdDevice.
-     * The low nibble is odd when the HID telephony interface is present. */
+     * The low nibble is odd when the HID telephony interface is present,
+     * plus 2 with the head link collection and OUT endpoint. */
 #ifdef AUDIO_UAC2
-    .bcdDevice          = 0x0204 + HID_INTERFACES,
+    .bcdDevice          = 0x0204 + HID_INTERFACES + HEAD_LINK_BCD,
 #else
-    .bcdDevice          = 0x0104 + HID_INTERFACES,
+    .bcdDevice          = 0x0104 + HID_INTERFACES + HEAD_LINK_BCD,
 #endif
     .iManufacturer      = 1,
     .iProduct           = 2,
@@ -408,7 +415,7 @@ const struct usb_config_descriptor config_descriptor = {
 #define AUDIO_IS_UAC2 0
 #endif
 
-static uint8_t config_desc_buf[224];
+static uint8_t config_desc_buf[256];
 static uint16_t config_desc_len;
 
 static bool desc_append(uint16_t *pos, const void *src, uint16_t n)
@@ -809,8 +816,8 @@ void audio_status_poll(usbd_device *dev)
     if (!status_pending || !usb_configured || status_holdoff) {
         return;
     }
-    /* Returns 0 while the previous word is still waiting for the host. */
-    if (usbd_ep_write_packet(dev, EP_AUDIO_STATUS, status_word,
+    if (usb_in_ep_free(EP_AUDIO_STATUS) &&
+        usbd_ep_write_packet(dev, EP_AUDIO_STATUS, status_word,
                              sizeof(status_word)) == sizeof(status_word)) {
         status_pending = false;
         audio_status_sent++;
@@ -873,6 +880,9 @@ static volatile bool audio_streaming_enabled = false;
 static bool audio_priming;
 static volatile uint32_t audio_write_ok;
 static volatile uint32_t audio_write_failed;
+/* SOF restarts after a lost IN completion (see audio_sof_callback). */
+static volatile uint32_t audio_chain_restarts;
+static usbd_device *audio_usbdev;
 
 /*
  * Pick how many samples to send this frame. The FIFO is filled by the ADC at
@@ -943,6 +953,18 @@ static void audio_sof_callback(void)
     if (status_holdoff) {
         status_holdoff--;
     }
+    /*
+     * Lost completion: streaming, but no packet queued and no completion
+     * waiting. libopencm3 clears each IN endpoint's interrupt flags after
+     * testing XFRC, so an XFRC landing in between is dropped and the
+     * completion-driven chain stops. Busy HID traffic on EP 0x83 makes
+     * that pass run every frame. Restart the chain.
+     */
+    if (audio_streaming_enabled && audio_usbdev &&
+        usb_in_ep_free(EP_AUDIO_IN)) {
+        audio_chain_restarts++;
+        audio_queue_packet(audio_usbdev);
+    }
 #ifdef HID_TELEPHONY
     hid_tel_sof();
 #endif
@@ -956,7 +978,7 @@ static void audio_in_complete(usbd_device *dev, uint8_t ep)
 }
 
 /* Altsetting callback: prime the first packet; completion callback feeds the
- * following packets. Do not also queue packets from SOF. */
+ * following packets. SOF only restarts a chain whose completion was lost. */
 static void audio_set_interface(usbd_device *dev, uint16_t iface, uint16_t alt)
 {
 
@@ -1009,6 +1031,7 @@ void usb_set_config(usbd_device *usbd_dev, uint16_t wValue)
 {
     (void)wValue;
 
+    audio_usbdev = usbd_dev;
     /* Pass only the transfer type here; sync type belongs in the descriptor. */
     usbd_ep_setup(usbd_dev,
                   EP_AUDIO_IN,

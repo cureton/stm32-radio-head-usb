@@ -2,7 +2,7 @@ PROJECT = microphone
 BUILD_DIR = bin
 
 SHARED_DIR = 
-CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c trace.c
+CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c head_link.c trace.c
 CFILES += 
 AFILES +=
 LDLIBS+= -lm
@@ -39,6 +39,18 @@ TGT_CFLAGS += -DHID_TELEPHONY
 EVENT_TRACE ?= 1
 ifeq ($(EVENT_TRACE),1)
 TGT_CFLAGS += -DEVENT_TRACE
+endif
+# Head link: a byte pipe to the FT-9700 head on a vendor HID collection
+# (report 2 on EP 0x83 IN / EP 0x03 OUT, see head_link.h). Needs the HID
+# interface above. HEAD_LINK_LOOPBACK=1 echoes host bytes back (no head UART
+# yet). `make clean` when changing either.
+HEAD_LINK ?= 1
+HEAD_LINK_LOOPBACK ?= 1
+ifeq ($(HEAD_LINK),1)
+TGT_CFLAGS += -DHEAD_LINK
+ifeq ($(HEAD_LINK_LOOPBACK),1)
+TGT_CFLAGS += -DHEAD_LINK_LOOPBACK
+endif
 endif
 endif
 
