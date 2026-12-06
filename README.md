@@ -60,8 +60,11 @@ sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi make openocd gdb-mult
 git clone --recurse-submodules https://github.com/cureton/stm32-microphone.git
 cd stm32-microphone
 make -C libopencm3 TARGETS=stm32/f4      # once
+make -C bootloader                       # builds bootloader/bootloader.elf
 make -C src                              # builds src/microphone.elf / .bin
 ```
+
+The application is linked to run behind the bootloader (from `0x08004000`), so a board needs both; see below.
 
 ### Test tone
 
@@ -90,15 +93,47 @@ Low frequencies are boosted by up to about 13.6 dB relative to 1 kHz, so leave s
 
 ## Flashing
 
-With an ST-Link connected to the SWD pins:
+A new board needs the bootloader and the application, once, with an ST-Link connected to the SWD pins:
 
 ```sh
-cd src
 openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
-        -c "program microphone.elf verify reset exit"
+        -c "program bootloader/bootloader.elf verify" \
+        -c "program src/microphone.elf verify reset exit"
 ```
 
-The board should then show up as **"STM32F411 UAC2 Microphone"** (USB ID `1209:0002`).
+The board should then show up as **"STM32F411 UAC2 Microphone"** (USB ID `1209:0002`). After that the application
+can be updated over USB (next section), or still with the ST-Link (`program src/microphone.elf verify reset exit`).
+
+## Firmware update over USB (HID bootloader)
+
+```sh
+tools/fw_update.py src/microphone.bin
+```
+
+This asks the running application to enter the bootloader, which comes back as **"Radio Head Bootloader"** (USB ID
+`1209:0003`, same serial number), erases and writes the new image, checks the CRC of what was written, and resets into
+the new application. It takes about 2.5 s. `--info` shows the bootloader's state, `--enter` only switches to the
+bootloader, `--boot` starts the application again. The bootloader is a plain vendor HID device, so it needs no driver on
+any OS; the tool is Linux only (hidraw) and needs access to the hidraw nodes: install `tools/70-radio-head.rules` in
+`/etc/udev/rules.d/`.
+
+Flash layout: the bootloader is in sector 0 (16 KB at `0x08000000`), the application in the rest (496 KB from
+`0x08004000`). The application image carries a header 0x200 bytes in (after the vector table) with its size and CRC,
+filled in after linking by `tools/app_image.py`. The bootloader runs first at every reset and starts the application
+only if that CRC matches, before setting up any clocks or peripherals, so the application starts from the same state as
+on a bare chip. It stays in the bootloader (LED blinking) when:
+
+| Reason | LED |
+|---|---|
+| The application asked (feature report 4 below, which `fw_update.py` sends) | Slow blink (1 Hz) |
+| PA0 (the power button) is held while the board powers up or resets | Slow blink |
+| The application is missing or its CRC is wrong (blank board, update interrupted) | Fast blink (5 Hz) |
+
+So an interrupted or failed update cannot leave a half-written application running: run `fw_update.py` again. The
+bootloader never writes its own sector, and the build refuses an application ELF that would program anything below
+`0x08004000`. Without the head link collection (`HEAD_LINK=0` or `HID_TELEPHONY=0`) there is no feature report 4: hold
+PA0 while plugging in instead. The update protocol (64-byte reports: info, erase sector, write, read, CRC, boot) is
+documented in `common/boot_shared.h`.
 
 ## Testing
 
@@ -216,7 +251,7 @@ On Linux it binds as a plain `hidraw` device (no input events), so nothing on th
 
 Tested with Teams on Windows 11. Teams accepts Phone Mute from this generic (non-certified) device, but missed presses
 that were only a few milliseconds long; it also sets Off-Hook for a few seconds when the device is plugged in, with no call.
-`HID_TELEPHONY=0` leaves the interface out (bcdDevice 2.04 instead of 2.05).
+`HID_TELEPHONY=0` leaves the interface out (bcdDevice 3.04 instead of 3.05).
 
 ## Head link (FT-9700 head unit)
 
@@ -234,6 +269,7 @@ reports and adds interrupt OUT endpoint 0x03. Both endpoints are 64 bytes, polle
 | Input 2 | Device → host | Length byte (0-62), then that many raw bytes from the head, zero padded to 63 |
 | Output 2 | Host → device | Length byte 42, then **one whole display frame**, zero padded to 63; length 0 releases the display |
 | Input 3 | Device → host | Power button (PA0): bit 0 = pressed, bits 1-7 zero. Sent on every press and release; also readable with GET_REPORT |
+| Feature 4 | Host → device | The 4 ASCII bytes `BOOT`: leave the bus and reset into the USB bootloader (see Firmware update) |
 
 **Display.** The host sends a frame when the display changes. The firmware double buffers it and resends the current
 frame to the head every 26 ms by itself (a frame takes 21.9 ms on the wire), so the refresh never depends on host
@@ -263,7 +299,7 @@ so it arrives on the same hidraw node as the keypad. The firmware gives it no me
 long hold) does is up to the host app. The OS ignores it, as it is a vendor-defined usage, not a system power key.
 
 Counters are in `head_uart_stats` (including `host_timeouts` and `host_releases`), `head_link_stats` and
-`power_button_stats` (read over SWD). bcdDevice is 2.09 with the head UART and power button (2.07 with
+`power_button_stats` (read over SWD). bcdDevice is 3.09 with the head UART and power button (3.07 with
 `HEAD_LINK_LOOPBACK=1`).
 Once the interface has an OUT endpoint, hosts send every output report there, including telephony's LED report 1; the
 firmware routes it by report ID.
@@ -275,6 +311,9 @@ firmware routes it by report ID.
 
 | File | Contents |
 |---|---|
+| `bootloader/main.c` | HID bootloader: application check and start, flash erase/write, update protocol |
+| `common/boot_shared.h` | Flash layout, application header, boot request and protocol shared by both |
+| `ld/app.ld`, `ld/bootloader.ld` | Linker scripts: application from `0x08004000` with its header, bootloader in sector 0 |
 | `src/main.c` | Clocks, GPIO, USB init, main loop |
 | `src/audio_adc.c` | TIM2 / ADC1 / DMA capture, FIR decimator, sample FIFO |
 | `src/usb_descriptors.c` | UAC2 descriptors and class requests, status interrupt, streaming callbacks, packet sizing |
@@ -285,11 +324,16 @@ firmware routes it by report ID.
 | `src/head_uart.c` | USART2 to the head: double-buffered display refresh, keypad bytes to the host |
 | `src/power_button.c` | Power button on PA0: debounce, HID input report 3 |
 | `src/trace.c` | RAM event log for debugging host interaction |
+| `src/app_header.c` | The application header the bootloader checks |
+| `src/boot_entry.c` | Feature report 4: reset into the bootloader |
 | `src/audio_ep_next_frame.h` | Schedules isochronous IN packets for the correct odd/even frame |
 | `src/usb_in_ep.h` | Safe "IN endpoint free" test for main-loop writers (see below) |
 | `tools/head_link_test.py` | Host-side loopback test for the head link (`HEAD_LINK_LOOPBACK=1` build) |
 | `tools/head_display.py` | Sends display frames to the head and prints keypad frames |
 | `tools/power_button.py` | Prints power button presses and releases |
+| `tools/fw_update.py` | Updates the application over USB through the bootloader |
+| `tools/app_image.py` | Post-link step: fills in the application header's size and CRC |
+| `tools/70-radio-head.rules` | udev rule giving users access to the application and bootloader hidraw nodes |
 
 ### Note on libopencm3's IN completion handling
 

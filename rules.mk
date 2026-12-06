@@ -114,8 +114,9 @@ LDLIBS += -Wl,--start-group -lc -lgcc -lnosys -Wl,--end-group
 all: $(PROJECT).elf $(PROJECT).bin
 flash: $(PROJECT).flash
 
-# error if not using linker script generator
-ifeq (,$(DEVICE))
+# error if not using linker script generator (DEVICE alone still sets the
+# arch flags; a hand-written LDSCRIPT such as ../ld/app.ld is never cleaned)
+ifeq (,$(filter generated.%,$(notdir $(LDSCRIPT))))
 $(LDSCRIPT):
 ifeq (,$(wildcard $(LDSCRIPT)))
     $(error Unable to find specified linker script: $(LDSCRIPT))
@@ -144,6 +145,10 @@ $(BUILD_DIR)/%.o: %.S
 $(PROJECT).elf: $(OBJS) $(LDSCRIPT) $(LIBDEPS)
 	@printf "  LD\t$@\n"
 	$(Q)$(LD) $(TGT_LDFLAGS) $(LDFLAGS) $(OBJS) $(LDLIBS) -o $@
+ifneq (,$(POST_LINK))
+	@printf "  POST\t$@\n"
+	$(Q)$(POST_LINK) $@
+endif
 
 %.bin: %.elf
 	@printf "  OBJCOPY\t$@\n"

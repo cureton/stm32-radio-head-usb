@@ -6,3 +6,7 @@ src/*.hex
 src/*.map
 src/generated.*.ld
 __pycache__/
+bootloader/bin/
+bootloader/*.elf
+bootloader/*.bin
+bootloader/*.map
