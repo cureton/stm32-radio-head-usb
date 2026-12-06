@@ -133,7 +133,7 @@ int main(void)
 
     usb_set_unique_serial();
 #ifdef PTT_BUTTON
-    ptt_init();         /* KEY on PA0 drives Feature Unit mute; starts muted */
+    ptt_init();         /* PTT drives Feature Unit mute; starts muted */
 #endif
 #if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
     head_uart_init();   /* USART2 PA2/PA3 to the FT-9700 head */

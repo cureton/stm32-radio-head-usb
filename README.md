@@ -39,7 +39,7 @@ latency target all follow from it.
 | PA11 / PA12 | USB D− / D+ | USB full-speed |
 | SWDIO / SWCLK / GND | ST-Link | Flashing and debugging |
 | PC13 | On-board LED (active low) | Mic state: off = muted, on = live (PTT held), blinking = latched open from a call app (see [Calls](#calls-hid-telephony)) |
-| PA0 | KEY button, or any button to GND | Push-to-talk (`PTT_BUTTON=1`, default): low (pressed) = unmuted, high = muted. Internal pull-up enabled |
+| PA0 | KEY button, or any button to GND | Push-to-talk in builds without the head UART (`HEAD_LINK=0`): low (pressed) = unmuted, high = muted. Internal pull-up enabled. Not used with the head |
 
 **Preamp:** a bare electret capsule gives millivolts, far too little for the ADC, so use a mic module with a gain stage.
 A **MAX9814** module (with automatic gain control, output centred around 1.25 V) works well. A MAX4466 also works.
@@ -159,13 +159,24 @@ If the analog signal itself is too weak or too strong, adjust `ADC_TO_PCM_GAIN` 
 
 ## Push-to-talk
 
-With `PTT_BUTTON=1` (the default) a button on **PA0** (the board's KEY button, or any switch that pulls PA0 to GND) drives
-the Mute control: held = unmuted, released = muted.
-The device starts muted. Each change is reported to the host on an AudioControl **interrupt endpoint** (EP 0x82),
-so the OS mute state follows the button without polling, and apps watching it (or a bridge to an app such as Mumble) can react.
+With `PTT_BUTTON=1` (the default) push-to-talk drives the Mute control: held = unmuted, released = muted. The source is:
 
-While PTT is enabled the button owns mute: if the host or a user tries to mute or unmute the device in a way that disagrees
-with the button, the device accepts the request, keeps its own state, and tells the host to read it again
+- **With the head** (`HEAD_LINK=1`, the default): the hand mic's PTT line. The head samples it as a voltage and sends it
+  as a 7-bit level in byte 2 of each keypad frame (measured with an HM-48 mic: `0x7f` released, `0x0c`-`0x0d` held;
+  other mic models may differ, so check `ptt_stats.head_level` idle and held and adjust the thresholds if needed). The
+  firmware picks it out of the stream itself, so PTT works whether or not anything on the host reads the keypad. It is
+  thresholded with hysteresis (`PTT_HEAD_PRESS_BELOW` / `PTT_HEAD_RELEASE_ABOVE` in `src/ptt.c`) and must hold for 20 ms
+  (two or three frames). If keypad frames stop for 100 ms (head unplugged, cable fault), PTT counts as released, so a
+  fault never leaves the mic live. PA0 is not used.
+  `ptt_stats` (read over SWD) shows the last level, presses and releases.
+- **Without the head** (`HEAD_LINK=0`): a button on **PA0** (the board's KEY button, or any switch that pulls PA0 to
+  GND).
+
+The device starts muted. Each change is reported to the host on an AudioControl **interrupt endpoint** (EP 0x82),
+so the OS mute state follows PTT without polling, and apps watching it (or a bridge to an app such as Mumble) can react.
+
+While PTT is enabled it owns mute: if the host or a user tries to mute or unmute the device in a way that disagrees
+with PTT, the device accepts the request, keeps its own state, and tells the host to read it again
 (after ~20 ms, because Linux caches the value it wrote only after the request completes). Build with `PTT_BUTTON=0`
 for an always-live microphone.
 The one exception is a call app using the HID telephony interface: during a call, muting or unmuting in the app is
@@ -260,7 +271,7 @@ firmware routes it by report ID.
 | `src/audio_adc.c` | TIM2 / ADC1 / DMA capture, FIR decimator, sample FIFO |
 | `src/usb_descriptors.c` | UAC2 descriptors and class requests, status interrupt, streaming callbacks, packet sizing |
 | `src/usb_audio.h` | UAC2 constants, entity IDs and audio format parameters |
-| `src/ptt.c` | KEY button push-to-talk: debounce and device-side mute |
+| `src/ptt.c` | Push-to-talk from the head's mic PTT level (or PA0 without the head): threshold, debounce, device-side mute |
 | `src/hid_telephony.c` | HID telephony interface: call state from the app, Phone Mute presses, mute adoption |
 | `src/head_link.c` | Head link on the HID interface (vendor report 2) |
 | `src/head_uart.c` | USART2 to the head: double-buffered display refresh, keypad bytes to the host |
