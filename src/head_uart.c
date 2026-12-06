@@ -50,6 +50,13 @@ static volatile uint8_t tx_pos;
 static uint8_t rx_buf[RX_BUF_LEN];
 static volatile uint16_t rx_head, rx_tail;  /* free-running */
 
+/* Keypad framing in the interrupt, for the PTT byte only. */
+#define KEY_POS_UNSYNCED    0xff
+static uint8_t key_pos = KEY_POS_UNSYNCED;  /* index of the last byte */
+static volatile uint8_t ptt_level;
+static volatile uint32_t ptt_level_ms;
+static volatile bool ptt_level_valid;
+
 /* Queue the dashes frame; it replaces any host frame still waiting. */
 static void show_no_host(void)
 {
@@ -103,6 +110,19 @@ void usart2_isr(void)
             head_uart_stats.rx_overruns++;
         }
         if (sr & USART_SR_RXNE) {
+            if (b & HEAD_DISPLAY_SYNC) {
+                key_pos = 0;
+            } else if (key_pos < HEAD_KEY_FRAME_LEN - 1) {
+                key_pos++;
+            } else {
+                key_pos = KEY_POS_UNSYNCED;     /* frame too long: resync */
+            }
+            if (key_pos == HEAD_KEY_PTT_OFFSET) {
+                ptt_level = b;
+                ptt_level_ms = ptt_millis();
+                ptt_level_valid = true;
+                head_uart_stats.key_frames++;
+            }
             if ((uint16_t)(rx_head - rx_tail) < RX_BUF_LEN) {
                 rx_buf[rx_head & (RX_BUF_LEN - 1)] = b;
                 rx_head++;
@@ -149,6 +169,17 @@ bool head_uart_set_frame(const uint8_t *frame, uint16_t len)
     host_last_ms = ptt_millis();
     head_uart_stats.frames_new++;
     return true;
+}
+
+bool head_uart_ptt_level(uint8_t *level, uint32_t *age_ms)
+{
+    /* Two reads that the interrupt may split: at worst the level and its
+     * time come from frames 10 ms apart, which does not matter here. */
+    const uint32_t at = ptt_level_ms;
+
+    *level = ptt_level;
+    *age_ms = ptt_millis() - at;
+    return ptt_level_valid;
 }
 
 void head_uart_poll(void)

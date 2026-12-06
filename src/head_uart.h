@@ -23,11 +23,15 @@
  * also shown from power-up until the first frame.
  *
  * Keypad: bytes from the head (13-byte frames starting 0x80) go to the host
- * unchanged through head_link_send().
+ * unchanged through head_link_send(). The interrupt also picks out byte 2,
+ * the hand mic's PTT line as sampled by the head, for ptt.c: PTT has to
+ * work whether or not anything on the host reads the keypad.
  */
 
 #define HEAD_DISPLAY_FRAME_LEN  42
 #define HEAD_DISPLAY_SYNC       0x80    /* bit 7: first byte of a frame only */
+#define HEAD_KEY_FRAME_LEN      13      /* keypad frames, sync 0x80 too */
+#define HEAD_KEY_PTT_OFFSET     2       /* mic PTT voltage, 0-127 */
 /* Start of one frame to the start of the next. A frame takes 21.9 ms on the
  * wire at 19200 8N1; 26 ms is what radio-display's display-test uses. */
 #define HEAD_DISPLAY_PERIOD_MS  26
@@ -41,6 +45,7 @@ struct head_uart_stats {
     uint32_t rx_bytes;          /* bytes from the head */
     uint32_t rx_overruns;       /* USART overrun errors */
     uint32_t rx_dropped;        /* bytes lost: buffer to the host full */
+    uint32_t key_frames;        /* keypad frames seen (PTT byte reached) */
     uint32_t host_timeouts;     /* dashes shown: no frame for the timeout */
     uint32_t host_releases;     /* dashes shown: length-0 report or USB
                                    reset / suspend */
@@ -55,6 +60,10 @@ bool head_uart_set_frame(const uint8_t *frame, uint16_t len);
 
 /* The host is gone (USB reset or suspend): show dashes now. */
 void head_uart_host_lost(void);
+
+/* Latest mic PTT level from the head (keypad byte 2) and its age in ms.
+ * Returns false if no keypad frame has been seen yet. */
+bool head_uart_ptt_level(uint8_t *level, uint32_t *age_ms);
 
 /* Main loop: starts display refreshes, forwards head bytes to the host. */
 void head_uart_poll(void);
