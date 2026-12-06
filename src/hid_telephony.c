@@ -337,6 +337,18 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
             *len = head_link_get_report(*buf, *len);
             return USBD_REQ_HANDLED;
         }
+#if POWER_BUTTON
+        if (report_id == POWER_BUTTON_REPORT_ID &&
+            report_type == USB_HID_REPORT_TYPE_INPUT) {
+            reply[0] = POWER_BUTTON_REPORT_ID;
+            reply[1] = power_button_pressed() ? 1 : 0;
+            *buf = reply;
+            if (*len > POWER_BUTTON_REPORT_LEN) {
+                *len = POWER_BUTTON_REPORT_LEN;
+            }
+            return USBD_REQ_HANDLED;
+        }
+#endif
 #endif
         if (report_id != HID_REPORT_ID) {
             return USBD_REQ_NOTSUPP;

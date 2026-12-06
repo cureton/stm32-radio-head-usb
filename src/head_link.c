@@ -128,6 +128,21 @@ void head_link_poll(usbd_device *dev)
         return;
     }
 
+#if POWER_BUTTON
+    /* A button change goes before stream data: it is tiny and rare. */
+    {
+        static uint8_t power[POWER_BUTTON_REPORT_LEN] __attribute__((aligned(4)));
+
+        if (power_button_report_pending(power) && usb_in_ep_free(EP_HID_IN)) {
+            if (usbd_ep_write_packet(dev, EP_HID_IN, power, sizeof(power)) ==
+                sizeof(power)) {
+                power_button_report_sent();
+            }
+            return;     /* the endpoint is busy until this one goes */
+        }
+    }
+#endif
+
     /* EP 0x83 is shared: telephony (polled first) wins when both wait. */
     if (tx_count && usb_in_ep_free(EP_HID_IN)) {
         uint16_t n = tx_count < HEAD_LINK_CHUNK_MAX ? tx_count

@@ -2,7 +2,7 @@ PROJECT = microphone
 BUILD_DIR = bin
 
 SHARED_DIR = 
-CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c head_link.c head_uart.c trace.c
+CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c head_link.c head_uart.c power_button.c trace.c
 CFILES += 
 AFILES +=
 LDLIBS+= -lm

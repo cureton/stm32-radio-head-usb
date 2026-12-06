@@ -39,7 +39,7 @@ latency target all follow from it.
 | PA11 / PA12 | USB D− / D+ | USB full-speed |
 | SWDIO / SWCLK / GND | ST-Link | Flashing and debugging |
 | PC13 | On-board LED (active low) | Mic state: off = muted, on = live (PTT held), blinking = latched open from a call app (see [Calls](#calls-hid-telephony)) |
-| PA0 | KEY button, or any button to GND | Push-to-talk in builds without the head UART (`HEAD_LINK=0`): low (pressed) = unmuted, high = muted. Internal pull-up enabled. Not used with the head |
+| PA0 | KEY / power button, or any button to GND | With the head: power button, reported to the host as HID input report 3 (see [Head link](#head-link-ft-9700-head-unit)). Without the head UART (`HEAD_LINK=0`): push-to-talk, low (pressed) = unmuted. Internal pull-up enabled |
 
 **Preamp:** a bare electret capsule gives millivolts, far too little for the ADC, so use a mic module with a gain stage.
 A **MAX9814** module (with automatic gain control, output centred around 1.25 V) works well. A MAX4466 also works.
@@ -233,6 +233,7 @@ reports and adds interrupt OUT endpoint 0x03. Both endpoints are 64 bytes, polle
 |---|---|---|
 | Input 2 | Device → host | Length byte (0-62), then that many raw bytes from the head, zero padded to 63 |
 | Output 2 | Host → device | Length byte 42, then **one whole display frame**, zero padded to 63; length 0 releases the display |
+| Input 3 | Device → host | Power button (PA0): bit 0 = pressed, bits 1-7 zero. Sent on every press and release; also readable with GET_REPORT |
 
 **Display.** The host sends a frame when the display changes. The firmware double buffers it and resends the current
 frame to the head every 26 ms by itself (a frame takes 21.9 ms on the wire), so the refresh never depends on host
@@ -254,9 +255,16 @@ about half a second of old frames first.
 ```sh
 tools/head_display.py blink     # all segments on/off every second, printing keypad changes
 tools/head_display.py on|off|watch|release
+tools/power_button.py           # print power button presses and releases
 ```
 
-Counters are in `head_uart_stats` (including `host_timeouts` and `host_releases`) and `head_link_stats` (read over SWD). bcdDevice is 2.07 with the link.
+**Power button.** The button on PA0 is debounced (10 ms) and reported as vendor input report 3 in the same collection,
+so it arrives on the same hidraw node as the keypad. The firmware gives it no meaning of its own: what a press (or a
+long hold) does is up to the host app. The OS ignores it, as it is a vendor-defined usage, not a system power key.
+
+Counters are in `head_uart_stats` (including `host_timeouts` and `host_releases`), `head_link_stats` and
+`power_button_stats` (read over SWD). bcdDevice is 2.09 with the head UART and power button (2.07 with
+`HEAD_LINK_LOOPBACK=1`).
 Once the interface has an OUT endpoint, hosts send every output report there, including telephony's LED report 1; the
 firmware routes it by report ID.
 
@@ -275,11 +283,13 @@ firmware routes it by report ID.
 | `src/hid_telephony.c` | HID telephony interface: call state from the app, Phone Mute presses, mute adoption |
 | `src/head_link.c` | Head link on the HID interface (vendor report 2) |
 | `src/head_uart.c` | USART2 to the head: double-buffered display refresh, keypad bytes to the host |
+| `src/power_button.c` | Power button on PA0: debounce, HID input report 3 |
 | `src/trace.c` | RAM event log for debugging host interaction |
 | `src/audio_ep_next_frame.h` | Schedules isochronous IN packets for the correct odd/even frame |
 | `src/usb_in_ep.h` | Safe "IN endpoint free" test for main-loop writers (see below) |
 | `tools/head_link_test.py` | Host-side loopback test for the head link (`HEAD_LINK_LOOPBACK=1` build) |
 | `tools/head_display.py` | Sends display frames to the head and prints keypad frames |
+| `tools/power_button.py` | Prints power button presses and releases |
 
 ### Note on libopencm3's IN completion handling
 

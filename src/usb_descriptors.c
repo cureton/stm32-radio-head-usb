@@ -15,7 +15,9 @@
 #else
 #define HID_INTERFACES 0
 #endif
-#ifdef HEAD_LINK
+#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
+#define HEAD_LINK_BCD 4     /* head link + power button report */
+#elif defined(HEAD_LINK)
 #define HEAD_LINK_BCD 2
 #else
 #define HEAD_LINK_BCD 0
@@ -49,7 +51,8 @@ const struct usb_device_descriptor dev_descriptor = {
     .idProduct          = 0x0002, /* your PID */
     /* Bump when descriptors change: Windows caches them per VID/PID/bcdDevice.
      * The low nibble is odd when the HID telephony interface is present,
-     * plus 2 with the head link collection and OUT endpoint. */
+     * plus 2 with the head link collection and OUT endpoint, plus 4 instead
+     * when the head UART build adds the power button report. */
     .bcdDevice          = 0x0204 + HID_INTERFACES + HEAD_LINK_BCD,
     .iManufacturer      = 1,
     .iProduct           = 2,

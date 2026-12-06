@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <libopencm3/usb/usbd.h>
 
+#include "power_button.h"
+
 /*
  * Head link (HEAD_LINK=1): a byte pipe between the host and the FT-9700 head
  * unit, carried on a vendor-defined collection of the HID interface so it
@@ -11,6 +13,7 @@
  *
  *   Input report 2  (EP 0x83 IN, shared with telephony report 1)
  *   Output report 2 (EP 0x03 OUT, or SET_REPORT on the control pipe)
+ *   Input report 3  power button, 1 bit (power_button.h; head UART builds)
  *
  * Both are 63 bytes after the report ID: a length byte (0..62) then that many
  * bytes, zero padded.
@@ -29,6 +32,12 @@
 #define HEAD_LINK_REPORT_LEN    63      /* after the report ID */
 #define HEAD_LINK_CHUNK_MAX     (HEAD_LINK_REPORT_LEN - 1)
 
+#if POWER_BUTTON
+#define HEAD_LINK_EXTRA_DESC    POWER_BUTTON_REPORT_DESC,
+#else
+#define HEAD_LINK_EXTRA_DESC
+#endif
+
 /* Vendor collection, appended to the HID report descriptor. */
 #define HEAD_LINK_REPORT_DESC                                               \
     0x06, 0x00, 0xFF,   /* Usage Page (Vendor Defined 0xFF00) */            \
@@ -43,6 +52,7 @@
     0x81, 0x02,         /*   Input (Data, Var, Abs) */                      \
     0x09, 0x03,         /*   Usage (0x03): to the head */                   \
     0x91, 0x02,         /*   Output (Data, Var, Abs) */                     \
+    HEAD_LINK_EXTRA_DESC                                                    \
     0xC0                /* End Collection */
 
 struct head_link_stats {

@@ -16,6 +16,7 @@
 #include "head_link.h"
 #ifndef HEAD_LINK_LOOPBACK
 #include "head_uart.h"
+#include "power_button.h"
 #endif
 #endif
 
@@ -137,6 +138,7 @@ int main(void)
 #endif
 #if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
     head_uart_init();   /* USART2 PA2/PA3 to the FT-9700 head */
+    power_button_init();    /* PA0, reported as HID input report 3 */
 #endif
     usb_setup();
 
@@ -153,6 +155,7 @@ int main(void)
 #ifdef HEAD_LINK
 #ifndef HEAD_LINK_LOOPBACK
         head_uart_poll();
+        power_button_poll();
 #endif
         head_link_poll(usbdev);
 #endif
