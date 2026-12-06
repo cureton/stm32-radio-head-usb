@@ -1,0 +1,43 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/*
+ * Serial link to the FT-9700 head unit (HEAD_LINK=1, no loopback):
+ * USART2, PA2 = TX to the head, PA3 = RX from the head, 19200 8N1, the same
+ * wiring as the stm32-head-unit-interface adapter.
+ *
+ * Display: the host sends a whole 42-byte display frame only when the
+ * display changes. The firmware keeps it double buffered and resends the
+ * current frame to the head every HEAD_DISPLAY_PERIOD_MS by itself, so the
+ * refresh timing does not depend on the host. A new frame takes over at the
+ * next frame boundary; a frame is never sent half old, half new.
+ *
+ * Keypad: bytes from the head (13-byte frames starting 0x80) go to the host
+ * unchanged through head_link_send().
+ */
+
+#define HEAD_DISPLAY_FRAME_LEN  42
+#define HEAD_DISPLAY_SYNC       0x80    /* bit 7: first byte of a frame only */
+/* Start of one frame to the start of the next. A frame takes 21.9 ms on the
+ * wire at 19200 8N1; 26 ms is what radio-display's display-test uses. */
+#define HEAD_DISPLAY_PERIOD_MS  26
+
+struct head_uart_stats {
+    uint32_t frames_sent;       /* display frames sent to the head */
+    uint32_t frames_new;        /* new frames accepted from the host */
+    uint32_t frames_bad;        /* rejected: wrong length or sync bits */
+    uint32_t rx_bytes;          /* bytes from the head */
+    uint32_t rx_overruns;       /* USART overrun errors */
+    uint32_t rx_dropped;        /* bytes lost: buffer to the host full */
+};
+extern volatile struct head_uart_stats head_uart_stats;
+
+void head_uart_init(void);
+
+/* A display frame from the host. Returns false if it is not a valid frame. */
+bool head_uart_set_frame(const uint8_t *frame, uint16_t len);
+
+/* Main loop: starts display refreshes, forwards head bytes to the host. */
+void head_uart_poll(void);

@@ -10,6 +10,9 @@
 #include "hid_telephony.h"
 #include "usb_descriptors.h"
 #include "usb_in_ep.h"
+#ifndef HEAD_LINK_LOOPBACK
+#include "head_uart.h"
+#endif
 
 /*
  * Everything here runs from usbd_poll() or the main loop (the USB driver is
@@ -42,18 +45,17 @@ uint16_t head_link_send(const uint8_t *data, uint16_t len)
         tx_buf[(tx_head + tx_count + i) & (TX_BUF_LEN - 1)] = data[i];
     }
     tx_count += n;
-    head_link_stats.dropped += len - n;
     return n;
 }
 
-/* Bytes from the host, bound for the head. */
+/* A report's payload from the host, bound for the head. */
 static void to_head(const uint8_t *data, uint16_t len)
 {
 #ifdef HEAD_LINK_LOOPBACK
-    head_link_send(data, len);
+    head_link_stats.dropped += len - head_link_send(data, len);
 #else
-    (void)data;
-    head_link_stats.dropped += len;     /* no head UART yet */
+    /* One whole display frame per report; the UART keeps refreshing it. */
+    head_uart_set_frame(data, len);
 #endif
 }
 
