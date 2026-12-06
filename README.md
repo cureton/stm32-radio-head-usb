@@ -1,7 +1,6 @@
 # STM32 USB Microphone
 
-A USB Audio Class 2 (UAC2) microphone built from an STM32F411CE board and an analog mic preamp, with a push-to-talk button
-and an optional UAC1 build.
+A USB Audio Class 2 (UAC2) microphone built from an STM32F411CE board and an analog mic preamp, with a push-to-talk button.
 Plug it into a computer and it shows up as a standard USB microphone. No drivers needed.
 
 ![Mic preamp wired to PB1 on an STM32F411CE board, connected over USB to a host PC](docs/hardware.svg)
@@ -28,7 +27,7 @@ mic ─► preamp ─► PB1 ─► ADC1 ──DMA──► ring buffer ─► F
 Capture starts when the host opens the microphone and stops when it closes it. Any packet still queued from the previous
 recording is flushed first, so each recording starts with a few milliseconds of silence rather than stale audio.
 
-The sample rate is set by `AUDIO_SAMPLE_RATE_HZ` in `src/usb_audio_uac1.h`; the ADC rate, filter cutoff, packet sizes and
+The sample rate is set by `AUDIO_SAMPLE_RATE_HZ` in `src/usb_audio.h`; the ADC rate, filter cutoff, packet sizes and
 latency target all follow from it.
 
 ## Hardware
@@ -99,7 +98,7 @@ openocd -f interface/stlink.cfg -f target/stm32f4x.cfg \
         -c "program microphone.elf verify reset exit"
 ```
 
-The board should then show up as **"STM32F411 UAC2 Microphone"** (or "UAC1 Microphone" with `UAC_VERSION=1`; USB ID `1209:0002`).
+The board should then show up as **"STM32F411 UAC2 Microphone"** (USB ID `1209:0002`).
 
 ## Testing
 
@@ -206,7 +205,7 @@ On Linux it binds as a plain `hidraw` device (no input events), so nothing on th
 
 Tested with Teams on Windows 11. Teams accepts Phone Mute from this generic (non-certified) device, but missed presses
 that were only a few milliseconds long; it also sets Off-Hook for a few seconds when the device is plugged in, with no call.
-`HID_TELEPHONY=0` leaves the interface out (bcdDevice 2.04 / 1.04 instead of 2.05 / 1.05).
+`HID_TELEPHONY=0` leaves the interface out (bcdDevice 2.04 instead of 2.05).
 
 ## Head link (FT-9700 head unit)
 
@@ -240,28 +239,12 @@ tools/head_display.py blink     # all segments on/off every second, printing key
 tools/head_display.py on|off|watch
 ```
 
-Counters are in `head_uart_stats` and `head_link_stats` (read over SWD). bcdDevice is 2.07 / 1.07 with the link.
+Counters are in `head_uart_stats` and `head_link_stats` (read over SWD). bcdDevice is 2.07 with the link.
 Once the interface has an OUT endpoint, hosts send every output report there, including telephony's LED report 1; the
 firmware routes it by report ID.
 
 `HEAD_LINK_LOOPBACK=1` leaves the UART out and sends the host's output bytes straight back, to test the USB side alone:
 `tools/head_link_test.py --bytes 300000` loops a random stream and checks it comes back intact (about 31 kB/s).
-
-## USB Audio Class 1 or 2
-
-```sh
-make -C src clean && make -C src UAC_VERSION=1
-```
-
-The default is UAC2. `UAC_VERSION=1` builds a USB Audio Class 1.0 device instead (same audio, same controls).
-The difference that matters is mute tracking:
-
-| Host | UAC1 | UAC2 |
-|---|---|---|
-| Linux | Mute follows the button | Mute follows the button |
-| Windows | Audio is muted, but the mute icon does not follow the button (the UAC1 driver ignores the interrupt endpoint) | Mute icon follows the button |
-
-The two builds use different `bcdDevice` values (1.04 / 2.04) and product names, so Windows does not reuse cached descriptors.
 
 ## Source layout
 
@@ -269,9 +252,8 @@ The two builds use different `bcdDevice` values (1.04 / 2.04) and product names,
 |---|---|
 | `src/main.c` | Clocks, GPIO, USB init, main loop |
 | `src/audio_adc.c` | TIM2 / ADC1 / DMA capture, FIR decimator, sample FIFO |
-| `src/usb_descriptors.c` | UAC1 / UAC2 descriptors and class requests, status interrupt, streaming callbacks, packet sizing |
-| `src/usb_audio_uac1.h` | UAC1 constants, plus entity IDs and audio format parameters shared by both builds |
-| `src/usb_audio_uac2.h` | UAC2 constants (`UAC_VERSION=2`) |
+| `src/usb_descriptors.c` | UAC2 descriptors and class requests, status interrupt, streaming callbacks, packet sizing |
+| `src/usb_audio.h` | UAC2 constants, entity IDs and audio format parameters |
 | `src/ptt.c` | KEY button push-to-talk: debounce and device-side mute |
 | `src/hid_telephony.c` | HID telephony interface: call state from the app, Phone Mute presses, mute adoption |
 | `src/head_link.c` | Head link on the HID interface (vendor report 2) |
@@ -300,13 +282,6 @@ Two races in libopencm3's DWC driver show up once an IN endpoint completes every
 libopencm3's DWC (OTG FS) driver allocates an IN endpoint's TX FIFO as `max_size / 4` words, **rounding down**.
 With 18-byte (9-sample) packets that gives a 16-byte FIFO, and the first long packet corrupts the stream.
 The firmware passes a size rounded up to whole words (`AUDIO_EP_FIFO_SIZE`) when it sets up the endpoint.
-
-### Note on UAC1 endpoint descriptors
-
-UAC1 requires the audio data endpoint descriptor to be 9 bytes (the standard 7 plus `bRefresh` and `bSynchAddress`).
-libopencm3 only emits 7-byte endpoint descriptors. In testing, both Linux and Windows accepted the 7-byte form,
-but the firmware follows the spec anyway: it builds the configuration descriptor itself, from the same structures libopencm3 uses,
-and serves it from a control-request callback (`usb_register_audio_control_handlers()` in `src/usb_descriptors.c`).
 
 ### Why the Feature Unit has Mute and Volume
 

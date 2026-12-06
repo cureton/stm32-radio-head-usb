@@ -2,10 +2,10 @@
 
 #include <stdint.h>
 
-#include "usb_audio_uac1.h"
+#include "usb_audio.h"
 
 /*
- * ADC audio capture for the UAC1 microphone.
+ * ADC audio capture for the USB microphone.
  *
  *   PB1 (ADC1_IN9) <- analog mic preamp (e.g. MAX9814), biased mid-rail
  *   TIM2 TRGO      -> triggers ADC1 at AUDIO_ADC_RATE_HZ (4x oversampled)
