@@ -1,0 +1,6 @@
+# Radio head adapter (pid.codes 1209): application (0002) and HID bootloader
+# (0003). Lets users in plugdev (and the desktop user) open the hidraw nodes
+# for tools/*.py. Install:
+#   sudo cp tools/70-radio-head.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0002", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="0003", MODE="0660", GROUP="plugdev", TAG+="uaccess"

@@ -265,7 +265,7 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
     const uint8_t type = req->bmRequestType & USB_REQ_TYPE_TYPE;
 
     (void)dev;
-    (void)complete;
+    (void)complete;     /* used by the boot entry report (head link) */
 
     if ((req->wIndex & 0xff) != IFACE_HID) {
         return USBD_REQ_NEXT_CALLBACK;
@@ -313,6 +313,11 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
 
     case USB_HID_REQ_TYPE_SET_REPORT:
 #ifdef HEAD_LINK
+        if (report_type == USB_HID_REPORT_TYPE_FEATURE &&
+            report_id == BOOT_ENTRY_REPORT_ID) {
+            return boot_entry_set_report(*buf, *len, complete)
+                   ? USBD_REQ_HANDLED : USBD_REQ_NOTSUPP;
+        }
         if (report_type == USB_HID_REPORT_TYPE_OUTPUT &&
             report_id == HEAD_LINK_REPORT_ID) {
             if (*len < 1 || (*buf)[0] != HEAD_LINK_REPORT_ID) {

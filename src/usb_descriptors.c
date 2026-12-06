@@ -52,8 +52,10 @@ const struct usb_device_descriptor dev_descriptor = {
     /* Bump when descriptors change: Windows caches them per VID/PID/bcdDevice.
      * The low nibble is odd when the HID telephony interface is present,
      * plus 2 with the head link collection and OUT endpoint, plus 4 instead
-     * when the head UART build adds the power button report. */
-    .bcdDevice          = 0x0204 + HID_INTERFACES + HEAD_LINK_BCD,
+     * when the head UART build adds the power button report. Major 3: the
+     * application runs behind the bootloader and the head link collection
+     * has the enter-bootloader feature report. */
+    .bcdDevice          = 0x0304 + HID_INTERFACES + HEAD_LINK_BCD,
     .iManufacturer      = 1,
     .iProduct           = 2,
     .iSerialNumber       = 3,

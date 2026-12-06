@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include <libopencm3/cm3/scb.h>
+#include <libopencm3/cm3/vector.h>
 #include <libopencm3/stm32/rcc.h>
 #include <libopencm3/stm32/gpio.h>
 #include <libopencm3/usb/usbd.h>
@@ -111,8 +113,6 @@ static void live_led_update(void)
 /* -------------------------------------------------------------------------- */
 /* HARD FAULT HANDLER (blinks LED)                                            */
 /* -------------------------------------------------------------------------- */
-void hard_fault_handler(void);
-
 void hard_fault_handler(void)
 {
     while (1) {
@@ -128,6 +128,9 @@ void hard_fault_handler(void)
 /* -------------------------------------------------------------------------- */
 int main(void)
 {
+    /* The bootloader points VTOR here before jumping; set it anyway, so a
+     * debugger reset straight into the application works too. */
+    SCB_VTOR = (uint32_t)&vector_table;
     clock_setup();
     gpio_setup();
     audio_adc_init();   /* PB1 analog input; capture starts on USB alt 1 */

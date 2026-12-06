@@ -3,6 +3,7 @@ BUILD_DIR = bin
 
 SHARED_DIR = 
 CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c head_link.c head_uart.c power_button.c trace.c
+CFILES += app_header.c boot_entry.c
 CFILES += 
 AFILES +=
 LDLIBS+= -lm
@@ -65,10 +66,18 @@ OOCD_TARGET = stm32f4x
 
 # You shouldn't have to edit anything below here.
 VPATH += $(SHARED_DIR)
-INCLUDES += $(patsubst %,-I%, . $(SHARED_DIR))
+INCLUDES += $(patsubst %,-I%, . $(SHARED_DIR)) -I../common
 OPENCM3_DIR=../libopencm3
 
 include $(OPENCM3_DIR)/mk/genlink-config.mk
+# The application runs after the bootloader (../bootloader): flash from
+# 0x08004000, with a header the bootloader checks (common/boot_shared.h),
+# filled in after linking.
+LDSCRIPT = ../ld/app.ld
+POST_LINK = python3 ../tools/app_image.py
+# With the default 64 KB ELF page size the linker maps the file headers into
+# the first loadable segment at 0x08000000, and OpenOCD would program them
+# over the bootloader. app_image.py checks for this.
+LDFLAGS += -Wl,-z,max-page-size=0x1000
 include ../rules.mk
-include $(OPENCM3_DIR)/mk/genlink-rules.mk
 
