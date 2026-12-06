@@ -117,6 +117,11 @@ bootloader, `--boot` starts the application again. The bootloader is a plain ven
 any OS; the tool is Linux only (hidraw) and needs access to the hidraw nodes: install `tools/70-radio-head.rules` in
 `/etc/udev/rules.d/`.
 
+**From a web page:** `tools/fw_update.html` does the same in Chrome or Edge (WebHID; Firefox and Safari have none). It is
+one self-contained file: open it from disk (or any https or localhost URL), drop `microphone.bin` on it and press
+Update. The browser asks you to choose the device; the first time, it asks again for the bootloader when the board
+restarts as one. On Linux the browser needs the same udev rule.
+
 Flash layout: the bootloader is in sector 0 (16 KB at `0x08000000`), the application in the rest (496 KB from
 `0x08004000`). The application image carries a header 0x200 bytes in (after the vector table) with its size and CRC,
 filled in after linking by `tools/app_image.py`. The bootloader runs first at every reset and starts the application
@@ -332,6 +337,7 @@ firmware routes it by report ID.
 | `tools/head_display.py` | Sends display frames to the head and prints keypad frames |
 | `tools/power_button.py` | Prints power button presses and releases |
 | `tools/fw_update.py` | Updates the application over USB through the bootloader |
+| `tools/fw_update.html` | The same as a single web page (WebHID, Chrome/Edge) |
 | `tools/app_image.py` | Post-link step: fills in the application header's size and CRC |
 | `tools/70-radio-head.rules` | udev rule giving users access to the application and bootloader hidraw nodes |
 
