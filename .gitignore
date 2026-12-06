@@ -1,0 +1,8 @@
+# Build outputs
+src/bin/
+src/*.elf
+src/*.bin
+src/*.hex
+src/*.map
+src/generated.*.ld
+__pycache__/

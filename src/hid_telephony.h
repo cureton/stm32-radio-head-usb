@@ -34,6 +34,10 @@ void hid_tel_set_config(usbd_device *dev);
 void hid_tel_reset(void);
 void hid_tel_sof(void);
 
+/* Output report 1 (LEDs), from SET_REPORT or the interrupt OUT endpoint;
+ * data starts with the report ID. Returns false if malformed. */
+bool hid_tel_host_report(const uint8_t *data, uint16_t len);
+
 /* Main loop: sends input reports and keeps the app's mute in line. */
 void hid_tel_poll(usbd_device *dev);
 

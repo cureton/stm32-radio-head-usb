@@ -208,6 +208,32 @@ Tested with Teams on Windows 11. Teams accepts Phone Mute from this generic (non
 that were only a few milliseconds long; it also sets Off-Hook for a few seconds when the device is plugged in, with no call.
 `HID_TELEPHONY=0` leaves the interface out (bcdDevice 2.04 / 1.04 instead of 2.05 / 1.05).
 
+## Head link (FT-9700 head unit)
+
+With `HEAD_LINK=1` (the default, needs `HID_TELEPHONY=1`) the HID interface also carries a byte pipe to the FT-9700 head
+unit: a vendor-defined collection (usage page 0xFF00) next to the telephony one. The F411 has only four IN endpoints and
+all of them are in use, so the link shares interrupt IN endpoint 0x83 with the telephony reports and adds interrupt OUT
+endpoint 0x03. Both endpoints are 64 bytes, polled every 1 ms.
+
+| Report | Direction | Contents |
+|---|---|---|
+| Input 2 | Device → host | Length byte (0–62), then that many bytes from the head, zero padded to 63 |
+| Output 2 | Host → device | Same layout, bytes for the head (interrupt OUT, or SET_REPORT) |
+
+The payload is the head's raw serial byte stream (display frames to the head, keypad frames from it), so host code that
+framed bytes from the head adapter's serial port can read them from here unchanged.
+
+There is no head UART yet: `HEAD_LINK_LOOPBACK=1` (the default for now) sends the host's bytes straight back. Test it with
+
+```sh
+tools/head_link_test.py --bytes 300000
+```
+
+which loops a random stream in random-length reports and checks it comes back intact (about 31 kB/s, more than 15 times
+the head's 19200 baud), while telephony reports on the same endpoint are skipped. Once the interface has an OUT endpoint,
+hosts send every output report there, including telephony's LED report 1; the firmware routes it by report ID.
+Counters for the link are in `head_link_stats` (read over SWD). bcdDevice is 2.07 / 1.07 with the link.
+
 ## USB Audio Class 1 or 2
 
 ```sh
@@ -235,8 +261,24 @@ The two builds use different `bcdDevice` values (1.04 / 2.04) and product names,
 | `src/usb_audio_uac2.h` | UAC2 constants (`UAC_VERSION=2`) |
 | `src/ptt.c` | KEY button push-to-talk: debounce and device-side mute |
 | `src/hid_telephony.c` | HID telephony interface: call state from the app, Phone Mute presses, mute adoption |
+| `src/head_link.c` | Head link byte pipe on the HID interface (vendor report 2, loopback for now) |
 | `src/trace.c` | RAM event log for debugging host interaction |
 | `src/audio_ep_next_frame.h` | Schedules isochronous IN packets for the correct odd/even frame |
+| `src/usb_in_ep.h` | Safe "IN endpoint free" test for main-loop writers (see below) |
+| `tools/head_link_test.py` | Host-side loopback test for the head link |
+
+### Note on libopencm3's IN completion handling
+
+Two races in libopencm3's DWC driver show up once an IN endpoint completes every frame (the head link at full rate):
+
+- When a transfer completes, the hardware clears `EPENA` at once, but the driver sets NAK on the endpoint only later, when
+  `usbd_poll()` handles the completion. A packet written from the main loop in between gets that NAK, sits unsent, and is
+  flushed by the next `usbd_ep_write_packet()`: the device counts it sent but the host never sees it. Main-loop writers
+  (telephony, head link, the audio status word) check `usb_in_ep_free()` first, which also waits for the completion.
+- The driver clears each IN endpoint's interrupt flags after testing `XFRC`, so a completion landing in between is lost.
+  For the audio endpoint that stops the completion-driven packet chain. The SOF callback restarts it when streaming is on
+  but nothing is queued or pending (`audio_chain_restarts` counts these; each costs one 1 ms packet). At full link rate
+  this happened about once every 4 seconds; the proper fix is in libopencm3.
 
 ### Note on libopencm3's endpoint FIFO size
 

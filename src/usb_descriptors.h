@@ -13,7 +13,8 @@ enum {
 /* Endpoint addresses */
 #define EP_AUDIO_IN     0x81    /* iso IN: audio samples */
 #define EP_AUDIO_STATUS 0x82    /* interrupt IN: AC status words */
-#define EP_HID_IN       0x83    /* interrupt IN: HID telephony reports */
+#define EP_HID_IN       0x83    /* interrupt IN: HID telephony + head link */
+#define EP_HID_OUT      0x03    /* interrupt OUT: head link (HEAD_LINK) */
 
 /* Descriptors exposed to main.c */
 extern const struct usb_device_descriptor  dev_descriptor;
