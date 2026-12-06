@@ -2,7 +2,7 @@ PROJECT = microphone
 BUILD_DIR = bin
 
 SHARED_DIR = 
-CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c head_link.c trace.c
+CFILES = main.c usb_descriptors.c audio_adc.c ptt.c hid_telephony.c head_link.c head_uart.c trace.c
 CFILES += 
 AFILES +=
 LDLIBS+= -lm
@@ -40,12 +40,13 @@ EVENT_TRACE ?= 1
 ifeq ($(EVENT_TRACE),1)
 TGT_CFLAGS += -DEVENT_TRACE
 endif
-# Head link: a byte pipe to the FT-9700 head on a vendor HID collection
-# (report 2 on EP 0x83 IN / EP 0x03 OUT, see head_link.h). Needs the HID
-# interface above. HEAD_LINK_LOOPBACK=1 echoes host bytes back (no head UART
-# yet). `make clean` when changing either.
+# Head link: the FT-9700 head unit on USART2 (PA2 TX, PA3 RX, 19200 8N1),
+# carried on a vendor HID collection (report 2 on EP 0x83 IN / EP 0x03 OUT,
+# see head_link.h and head_uart.h). Needs the HID interface above.
+# HEAD_LINK_LOOPBACK=1 leaves the UART out and echoes host bytes back, to test
+# the USB side alone. `make clean` when changing either.
 HEAD_LINK ?= 1
-HEAD_LINK_LOOPBACK ?= 1
+HEAD_LINK_LOOPBACK ?= 0
 ifeq ($(HEAD_LINK),1)
 TGT_CFLAGS += -DHEAD_LINK
 ifeq ($(HEAD_LINK_LOOPBACK),1)

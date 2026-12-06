@@ -13,12 +13,16 @@
  *   Output report 2 (EP 0x03 OUT, or SET_REPORT on the control pipe)
  *
  * Both are 63 bytes after the report ID: a length byte (0..62) then that many
- * bytes of the stream, zero padded. The stream is the head's raw serial byte
- * stream (display frames to the head, keypad frames from it), so host code
- * that framed bytes from the CDC serial port can read them from here.
+ * bytes, zero padded.
  *
- * With HEAD_LINK_LOOPBACK=1 bytes from the host are sent straight back; there
- * is no head UART yet, so without loopback they are counted and dropped.
+ *   Input:  the head's raw serial bytes (13-byte keypad frames starting 0x80),
+ *           so host code that framed them from the adapter's serial port can
+ *           read them from here.
+ *   Output: one whole 42-byte display frame, sent only when the display
+ *           changes; the firmware refreshes the head by itself (head_uart.h).
+ *
+ * With HEAD_LINK_LOOPBACK=1 there is no UART: output bytes, whatever they
+ * are, come straight back as input (transport test, tools/head_link_test.py).
  */
 
 #define HEAD_LINK_REPORT_ID     2
@@ -63,5 +67,6 @@ uint16_t head_link_get_report(uint8_t *buf, uint16_t max);
 /* Main loop: sends queued bytes to the host when EP 0x83 is free. */
 void head_link_poll(usbd_device *dev);
 
-/* Queue bytes from the head for the host. Returns how many fitted. */
+/* Queue bytes from the head for the host. Returns how many fitted; the
+ * caller keeps the rest. */
 uint16_t head_link_send(const uint8_t *data, uint16_t len);

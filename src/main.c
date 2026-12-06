@@ -14,6 +14,9 @@
 #endif
 #ifdef HEAD_LINK
 #include "head_link.h"
+#ifndef HEAD_LINK_LOOPBACK
+#include "head_uart.h"
+#endif
 #endif
 
 /* Global USB device handle (only used here) */
@@ -130,6 +133,9 @@ int main(void)
 #ifdef PTT_BUTTON
     ptt_init();         /* KEY on PA0 drives Feature Unit mute; starts muted */
 #endif
+#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
+    head_uart_init();   /* USART2 PA2/PA3 to the FT-9700 head */
+#endif
     usb_setup();
 
     while (1) {
@@ -143,6 +149,9 @@ int main(void)
         hid_tel_poll(usbdev);
 #endif
 #ifdef HEAD_LINK
+#ifndef HEAD_LINK_LOOPBACK
+        head_uart_poll();
+#endif
         head_link_poll(usbdev);
 #endif
     }

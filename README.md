@@ -210,29 +210,42 @@ that were only a few milliseconds long; it also sets Off-Hook for a few seconds 
 
 ## Head link (FT-9700 head unit)
 
-With `HEAD_LINK=1` (the default, needs `HID_TELEPHONY=1`) the HID interface also carries a byte pipe to the FT-9700 head
-unit: a vendor-defined collection (usage page 0xFF00) next to the telephony one. The F411 has only four IN endpoints and
-all of them are in use, so the link shares interrupt IN endpoint 0x83 with the telephony reports and adds interrupt OUT
-endpoint 0x03. Both endpoints are 64 bytes, polled every 1 ms.
+With `HEAD_LINK=1` (the default, needs `HID_TELEPHONY=1`) the board also drives a Yaesu FT-9700 head unit (display,
+keypad, knobs, the microphone's keys) on **USART2: PA2 = TX to the head, PA3 = RX from the head, 19200 8N1** - the same
+wiring as [stm32-head-unit-interface](https://github.com/cureton/stm32-head-unit-interface). Check the head's serial
+levels suit the 3.3 V STM32 before connecting.
 
-| Report | Direction | Contents |
+The host side goes over a vendor-defined collection (usage page 0xFF00) on the same HID interface as telephony. The F411
+has only four IN endpoints and all of them are in use, so the link shares interrupt IN endpoint 0x83 with the telephony
+reports and adds interrupt OUT endpoint 0x03. Both endpoints are 64 bytes, polled every 1 ms.
+
+| Report | Direction | Contents (after the report ID) |
 |---|---|---|
-| Input 2 | Device → host | Length byte (0–62), then that many bytes from the head, zero padded to 63 |
-| Output 2 | Host → device | Same layout, bytes for the head (interrupt OUT, or SET_REPORT) |
+| Input 2 | Device → host | Length byte (0-62), then that many raw bytes from the head, zero padded to 63 |
+| Output 2 | Host → device | Length byte 42, then **one whole display frame**, zero padded to 63 |
 
-The payload is the head's raw serial byte stream (display frames to the head, keypad frames from it), so host code that
-framed bytes from the head adapter's serial port can read them from here unchanged.
+**Display.** The host sends a frame only when the display changes. The firmware double buffers it and resends the current
+frame to the head every 26 ms by itself (a frame takes 21.9 ms on the wire), so the refresh never depends on host
+scheduling or USB timing. A new frame takes over at the next frame boundary, never part-way through one. Frames must be
+42 bytes with bit 7 set in the first byte only (the head's sync marker); anything else is rejected. Nothing is sent to
+the head until the host's first frame; after that the last frame keeps being refreshed, even if the host program exits.
 
-There is no head UART yet: `HEAD_LINK_LOOPBACK=1` (the default for now) sends the host's bytes straight back. Test it with
+**Keypad.** The head sends 13-byte frames starting 0x80 about 100 times a second on its own, with or without display
+frames. They go to the host unchanged, so host code that framed them from the adapter's serial port works as is. While
+nothing on the host reads the HID device, its buffers fill and newer bytes are dropped, so a program that opens it gets
+about half a second of old frames first.
 
 ```sh
-tools/head_link_test.py --bytes 300000
+tools/head_display.py blink     # all segments on/off every second, printing keypad changes
+tools/head_display.py on|off|watch
 ```
 
-which loops a random stream in random-length reports and checks it comes back intact (about 31 kB/s, more than 15 times
-the head's 19200 baud), while telephony reports on the same endpoint are skipped. Once the interface has an OUT endpoint,
-hosts send every output report there, including telephony's LED report 1; the firmware routes it by report ID.
-Counters for the link are in `head_link_stats` (read over SWD). bcdDevice is 2.07 / 1.07 with the link.
+Counters are in `head_uart_stats` and `head_link_stats` (read over SWD). bcdDevice is 2.07 / 1.07 with the link.
+Once the interface has an OUT endpoint, hosts send every output report there, including telephony's LED report 1; the
+firmware routes it by report ID.
+
+`HEAD_LINK_LOOPBACK=1` leaves the UART out and sends the host's output bytes straight back, to test the USB side alone:
+`tools/head_link_test.py --bytes 300000` loops a random stream and checks it comes back intact (about 31 kB/s).
 
 ## USB Audio Class 1 or 2
 
@@ -261,11 +274,13 @@ The two builds use different `bcdDevice` values (1.04 / 2.04) and product names,
 | `src/usb_audio_uac2.h` | UAC2 constants (`UAC_VERSION=2`) |
 | `src/ptt.c` | KEY button push-to-talk: debounce and device-side mute |
 | `src/hid_telephony.c` | HID telephony interface: call state from the app, Phone Mute presses, mute adoption |
-| `src/head_link.c` | Head link byte pipe on the HID interface (vendor report 2, loopback for now) |
+| `src/head_link.c` | Head link on the HID interface (vendor report 2) |
+| `src/head_uart.c` | USART2 to the head: double-buffered display refresh, keypad bytes to the host |
 | `src/trace.c` | RAM event log for debugging host interaction |
 | `src/audio_ep_next_frame.h` | Schedules isochronous IN packets for the correct odd/even frame |
 | `src/usb_in_ep.h` | Safe "IN endpoint free" test for main-loop writers (see below) |
-| `tools/head_link_test.py` | Host-side loopback test for the head link |
+| `tools/head_link_test.py` | Host-side loopback test for the head link (`HEAD_LINK_LOOPBACK=1` build) |
+| `tools/head_display.py` | Sends display frames to the head and prints keypad frames |
 
 ### Note on libopencm3's IN completion handling
 
