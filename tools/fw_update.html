@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio Head Adapter – Firmware Update</title>
+<!--
+  Firmware update for the radio head adapter over WebHID: the browser version
+  of tools/fw_update.py, same protocol (common/boot_shared.h). One file, no
+  external resources: open it in Chrome or Edge (from disk, or any https or
+  localhost URL). Firefox and Safari have no WebHID.
+
+  Linux: the browser needs access to the hidraw nodes, so install
+  tools/70-radio-head.rules (as for the Python tool).
+-->
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1c2330; --muted: #5d6675;
+    --line: #dde1e7; --accent: #2a62d4; --accent-text: #fff;
+    --ok: #1d7f4e; --err: #b3261e; --bar: #2a62d4; --drop: #eef3fd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --card: #1d2128; --text: #e6e9ee; --muted: #9aa3b1;
+      --line: #313743; --accent: #6b9bff; --accent-text: #0d1220;
+      --ok: #5fcf93; --err: #ff8a80; --bar: #6b9bff; --drop: #1f2a3d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 640px; margin: 40px auto; padding: 0 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 20px; margin-bottom: 16px;
+  }
+  .step { font-weight: 600; margin: 0 0 10px; }
+  #drop {
+    border: 2px dashed var(--line); border-radius: 8px; padding: 24px;
+    text-align: center; cursor: pointer; color: var(--muted);
+  }
+  #drop.over { background: var(--drop); border-color: var(--accent); }
+  #drop strong { color: var(--text); }
+  #file-info { margin-top: 10px; font-size: 14px; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: 6px;
+    padding: 10px 18px; background: var(--accent); color: var(--accent-text);
+    cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  button.secondary {
+    background: transparent; color: var(--accent); border: 1px solid var(--line);
+  }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  progress { width: 100%; height: 14px; margin-top: 14px; accent-color: var(--bar); }
+  #status { margin-top: 10px; min-height: 1.5em; }
+  .ok { color: var(--ok); } .err { color: var(--err); }
+  #log {
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--muted); white-space: pre-wrap; margin: 0;
+    max-height: 220px; overflow: auto;
+  }
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  #unsupported { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Radio Head Adapter – Firmware Update</h1>
+  <p class="sub">Updates the application over USB through the HID bootloader. Nothing is installed; the file stays on
+    this computer.</p>
+
+  <div class="card err" id="unsupported">
+    This browser has no WebHID. Use Chrome or Edge on a desktop computer (and open this page from disk, https or
+    localhost).
+  </div>
+
+  <div class="card">
+    <p class="step">1. Choose the firmware</p>
+    <div id="drop" tabindex="0">
+      <strong>Drop <code>microphone.bin</code> here</strong> or click to choose a file
+      <input type="file" id="file" accept=".bin" hidden>
+    </div>
+    <div id="file-info"></div>
+  </div>
+
+  <div class="card">
+    <p class="step">2. Update</p>
+    <div class="row">
+      <button id="update" disabled>Update</button>
+      <button id="info" class="secondary">Device info</button>
+      <button id="boot" class="secondary">Leave bootloader</button>
+    </div>
+    <progress id="progress" value="0" max="1" hidden></progress>
+    <div id="status"></div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Log</summary>
+      <pre id="log"></pre>
+    </details>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+/* ---- Must match common/boot_shared.h and tools/app_image.py ---------- */
+const VID = 0x1209, APP_PID = 0x0002, BOOTLOADER_PID = 0x0003;
+const VENDOR_USAGE_PAGE = 0xFF00;
+const APP_HEADER_OFFSET = 0x200, APP_HEADER_MAGIC = 0x50414852, APP_HEADER_VERSION = 1;
+const APP_HEADER_LEN = 32, APP_HEADER_CRC_WORD = (APP_HEADER_OFFSET + 12) / 4;
+const APP_MAX_SIZE = 512 * 1024 - 16 * 1024;
+const REPORT_LEN = 64;
+const CMD = { INFO: 1, ERASE: 2, WRITE: 3, READ: 4, CRC: 5, BOOT: 6 };
+const STATUS = { 1: "unknown command", 2: "bad address", 3: "bad length", 4: "flash error" };
+const STAY = { 1: "asked by the application", 2: "button held at reset", 3: "no valid application" };
+const BOOT_ENTRY_REPORT_ID = 4, BOOT_ENTRY_PAYLOAD = [0x42, 0x4F, 0x4F, 0x54];  // "BOOT"
+
+/* ---- UI ---------------------------------------------------------------- */
+const $ = (id) => document.getElementById(id);
+const ui = {
+  drop: $("drop"), file: $("file"), fileInfo: $("file-info"), update: $("update"),
+  info: $("info"), boot: $("boot"), progress: $("progress"), status: $("status"), log: $("log"),
+};
+let image = null;       // Uint8Array, checked
+let busy = false;
+
+function log(msg) {
+  ui.log.textContent += msg + "\n";
+  ui.log.scrollTop = ui.log.scrollHeight;
+}
+function status(msg, cls = "") {
+  ui.status.textContent = msg;
+  ui.status.className = cls;
+  log(msg);
+}
+function progress(done, total) {
+  ui.progress.hidden = false;
+  ui.progress.max = total;
+  ui.progress.value = done;
+}
+function setBusy(b) {
+  busy = b;
+  ui.update.disabled = b || !image;
+  ui.info.disabled = b;
+  ui.boot.disabled = b;
+}
+const hex = (v, n = 8) => "0x" + (v >>> 0).toString(16).padStart(n, "0");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---- STM32 CRC unit: CRC-32/MPEG-2 over little-endian words ----------- */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i << 24;
+    for (let k = 0; k < 8; k++) c = (c & 0x80000000) ? (c << 1) ^ 0x04C11DB7 : c << 1;
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crcWords(bytes, skipWord = -1) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length / 4; i++) {
+    const w = i === skipWord ? 0 : dv.getUint32(i * 4, true);
+    for (let s = 24; s >= 0; s -= 8) {
+      crc = ((crc << 8) ^ CRC_TABLE[((crc >>> 24) ^ (w >>> s)) & 0xFF]) >>> 0;
+    }
+  }
+  return crc;
+}
+
+/* Same checks as app_image.check_image(). Returns {size, crc}. */
+function checkImage(bytes) {
+  if (bytes.length < APP_HEADER_OFFSET + APP_HEADER_LEN || bytes.length % 4) {
+    throw new Error("too short, or not a multiple of 4 bytes");
+  }
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = dv.getUint32(APP_HEADER_OFFSET, true);
+  const version = dv.getUint32(APP_HEADER_OFFSET + 4, true);
+  const size = dv.getUint32(APP_HEADER_OFFSET + 8, true);
+  const crc = dv.getUint32(APP_HEADER_OFFSET + 12, true);
+  if (magic !== APP_HEADER_MAGIC || version !== APP_HEADER_VERSION) {
+    throw new Error("no application header: is this the application's .bin (src/microphone.bin)?");
+  }
+  if (size !== bytes.length) throw new Error(`header says ${size} bytes, file has ${bytes.length}`);
+  if (size > APP_MAX_SIZE) throw new Error("larger than the application area");
+  if (crcWords(bytes, APP_HEADER_CRC_WORD) !== crc) {
+    throw new Error("CRC mismatch: the file is damaged or its header was not filled in");
+  }
+  return { size, crc };
+}
+
+async function loadFile(f) {
+  image = null;
+  ui.update.disabled = true;
+  try {
+    if (/\.elf$/i.test(f.name)) throw new Error("choose the .bin, not the .elf");
+    const raw = new Uint8Array(await f.arrayBuffer());
+    const padded = new Uint8Array(raw.length + ((4 - raw.length % 4) % 4)).fill(0xFF);
+    padded.set(raw);
+    const { size, crc } = checkImage(padded);
+    image = padded;
+    ui.fileInfo.innerHTML = "";
+    ui.fileInfo.className = "ok";
+    ui.fileInfo.textContent = `${f.name}: ${size} bytes, CRC ${hex(crc)} ✓`;
+    log(`loaded ${f.name}, ${size} bytes, CRC ${hex(crc)}`);
+  } catch (e) {
+    ui.fileInfo.className = "err";
+    ui.fileInfo.textContent = `${f.name}: ${e.message}`;
+  }
+  setBusy(busy);
+}
+
+ui.drop.addEventListener("click", () => ui.file.click());
+ui.drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") ui.file.click(); });
+ui.file.addEventListener("change", () => { if (ui.file.files[0]) loadFile(ui.file.files[0]); });
+ui.drop.addEventListener("dragover", (e) => { e.preventDefault(); ui.drop.classList.add("over"); });
+ui.drop.addEventListener("dragleave", () => ui.drop.classList.remove("over"));
+ui.drop.addEventListener("drop", (e) => {
+  e.preventDefault();
+  ui.drop.classList.remove("over");
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+// Dropping a file anywhere else would navigate away from the page.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
+
+/* ---- Bootloader protocol ---------------------------------------------- */
+class Bootloader {
+  constructor(device) {
+    this.device = device;
+    this.seq = 0;
+    this.waiter = null;
+    this.onReport = (e) => {
+      const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+      if (this.waiter && d[0] === this.waiter.cmd && d[1] === this.waiter.seq) {
+        const w = this.waiter;
+        this.waiter = null;
+        w.resolve(d);
+      }
+    };
+    device.addEventListener("inputreport", this.onReport);
+  }
+
+  close() {
+    this.device.removeEventListener("inputreport", this.onReport);
+  }
+
+  async request(cmd, addr = 0, data = new Uint8Array(0), length = null, timeoutMs = 5000) {
+    this.seq = (this.seq + 1) & 0xFF;
+    const req = new Uint8Array(REPORT_LEN);
+    const dv = new DataView(req.buffer);
+    req[0] = cmd; req[1] = this.seq; req[2] = length ?? data.length;
+    dv.setUint32(4, addr, true);
+    req.set(data, 8);
+
+    const reply = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiter = null;
+        reject(new Error(`no reply to command ${cmd}`));
+      }, timeoutMs);
+      this.waiter = { cmd, seq: this.seq, resolve: (d) => { clearTimeout(timer); resolve(d); } };
+    });
+    await this.device.sendReport(0, req);
+    const d = await reply;
+    if (d[2]) throw new Error(`command ${cmd} at ${hex(addr)}: ${STATUS[d[2]] || "status " + d[2]}`);
+    return d.slice(4, 4 + d[3]);
+  }
+
+  async info() {
+    const d = await this.request(CMD.INFO);
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    return {
+      protocol: dv.getUint16(0, true), version: dv.getUint16(2, true),
+      appStart: dv.getUint32(4, true), appMax: dv.getUint32(8, true),
+      dataMax: dv.getUint16(12, true), appValid: !!d[14], stay: d[15],
+    };
+  }
+
+  async erase(addr) {
+    const d = await this.request(CMD.ERASE, addr, undefined, null, 10000);
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    return { start: dv.getUint32(0, true), size: dv.getUint32(4, true) };
+  }
+
+  async write(addr, chunk) { await this.request(CMD.WRITE, addr, chunk); }
+
+  async crc(addr, length) {
+    const p = new Uint8Array(4);
+    new DataView(p.buffer).setUint32(0, length, true);
+    const d = await this.request(CMD.CRC, addr, p);
+    return new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(0, true);
+  }
+
+  async boot() { return !!(await this.request(CMD.BOOT))[0]; }
+}
+
+/* ---- Finding the device ----------------------------------------------- */
+const FILTERS = [
+  { vendorId: VID, productId: APP_PID, usagePage: VENDOR_USAGE_PAGE },
+  { vendorId: VID, productId: BOOTLOADER_PID, usagePage: VENDOR_USAGE_PAGE },
+];
+
+const isVendor = (d) => d.collections.some((c) => c.usagePage === VENDOR_USAGE_PAGE);
+
+async function granted(pid) {
+  return (await navigator.hid.getDevices()).filter((d) => d.productId === pid && isVendor(d));
+}
+
+/* Ask the user to pick the board (needs a click, which every button is). */
+async function pickDevice() {
+  const known = [...await granted(BOOTLOADER_PID), ...await granted(APP_PID)];
+  if (known.length) return known[0];
+  const picked = await navigator.hid.requestDevice({ filters: FILTERS });
+  if (!picked.length) throw new Error("no device chosen");
+  return picked.find(isVendor) || picked[0];
+}
+
+/* Wait for the bootloader to appear after the application resets. If the
+   browser has not been allowed to use it yet, the user must click once more
+   to choose it (WebHID only shows the chooser after a click). */
+function waitForBootloader(timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (dev, err) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      clearInterval(poll);
+      navigator.hid.removeEventListener("connect", onConnect);
+      err ? reject(err) : resolve(dev);
+    };
+    const check = async () => {
+      const [dev] = await granted(BOOTLOADER_PID);
+      if (dev) finish(dev);
+    };
+    const onConnect = (e) => {
+      if (e.device.productId === BOOTLOADER_PID && isVendor(e.device)) finish(e.device);
+    };
+    navigator.hid.addEventListener("connect", onConnect);
+    const poll = setInterval(check, 250);
+    const timer = setTimeout(() => finish(null, null), timeoutMs);
+    check();
+  });
+}
+
+function askForClick(label) {
+  return new Promise((resolve) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.marginTop = "12px";
+    ui.status.after(b);
+    b.addEventListener("click", () => { b.remove(); resolve(); }, { once: true });
+  });
+}
+
+async function openBootloader(enter) {
+  let dev = await pickDevice();
+
+  if (dev.productId === APP_PID) {
+    if (!enter) throw new Error("the application is running, not the bootloader");
+    status("Asking the application to enter the bootloader…");
+    if (!dev.opened) await dev.open();
+    try {
+      await dev.sendFeatureReport(BOOT_ENTRY_REPORT_ID, new Uint8Array(BOOT_ENTRY_PAYLOAD));
+    } catch (e) {
+      log(`(feature report: ${e.message} – expected if the device left the bus first)`);
+    }
+    try { await dev.close(); } catch (e) { /* gone already */ }
+
+    dev = await waitForBootloader(4000);
+    if (!dev) {
+      status("The board restarted as the bootloader. Click below and choose “Radio Head Bootloader”.");
+      await askForClick("Choose the bootloader");
+      const picked = await navigator.hid.requestDevice({
+        filters: [{ vendorId: VID, productId: BOOTLOADER_PID }],
+      });
+      dev = picked.find(isVendor) || picked[0];
+      if (!dev) throw new Error("bootloader not chosen");
+    }
+  }
+  if (!dev.opened) await dev.open();
+  return new Bootloader(dev);
+}
+
+function describe(info) {
+  const v = info.version;
+  return `bootloader ${(v >> 8).toString(16)}.${(v & 0xFF).toString(16).padStart(2, "0")}` +
+         `, application ${info.appValid ? "valid" : "NOT valid"}` +
+         `, in the bootloader because: ${STAY[info.stay] || info.stay}`;
+}
+
+/* ---- Actions ----------------------------------------------------------- */
+async function run(action) {
+  if (busy) return;
+  setBusy(true);
+  ui.progress.hidden = true;
+  let bl = null;
+  try {
+    bl = await action((b) => (bl = b));
+  } catch (e) {
+    status(e.message === "no device chosen" ? "No device chosen." : "Failed: " + e.message, "err");
+  } finally {
+    if (bl) {
+      bl.close();
+      try { await bl.device.close(); } catch (e) { /* reset already */ }
+    }
+    setBusy(false);
+  }
+}
+
+async function update(keep) {
+  const bl = keep(await openBootloader(true));
+  const info = await bl.info();
+  log(describe(info));
+  if (image.length > info.appMax) throw new Error("image larger than the application area");
+
+  const start = info.appStart, end = start + image.length, total = image.length;
+  const t0 = performance.now();
+
+  // Erase whole sectors from the start; the header's sector goes first, so
+  // until the end the board will not start a half-written image.
+  status("Erasing…");
+  for (let addr = start; addr < end;) {
+    progress(addr - start, total);
+    const s = await bl.erase(addr);
+    log(`erased ${hex(s.start)}, ${s.size / 1024} KB`);
+    addr = s.start + s.size;
+  }
+
+  status("Writing…");
+  const step = info.dataMax;
+  for (let off = 0; off < total; off += step) {
+    const chunk = image.subarray(off, off + step);
+    if (!chunk.every((b) => b === 0xFF)) await bl.write(start + off, chunk);
+    if (off % (step * 16) === 0) progress(off, total);
+  }
+  progress(total, total);
+
+  status("Verifying…");
+  const want = crcWords(image), got = await bl.crc(start, total);
+  if (got !== want) throw new Error(`verify failed: flash CRC ${hex(got)}, file ${hex(want)}`);
+  if (!(await bl.info()).appValid) throw new Error("the bootloader does not accept the image header");
+
+  await bl.boot();
+  const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  status(`Done: ${total} bytes written and verified in ${secs} s. The device is restarting.`, "ok");
+  return bl;
+}
+
+ui.update.addEventListener("click", () => run(update));
+
+ui.info.addEventListener("click", () => run(async (keep) => {
+  const dev = await pickDevice();
+  if (dev.productId === APP_PID) {
+    status(`Application running (${dev.productName}). Updating will switch it to the bootloader.`, "ok");
+    return null;
+  }
+  const bl = keep(await openBootloader(false));
+  status(describe(await bl.info()), "ok");
+  return bl;
+}));
+
+ui.boot.addEventListener("click", () => run(async (keep) => {
+  const dev = await pickDevice();
+  if (dev.productId === APP_PID) {
+    status("The application is already running.", "ok");
+    return null;
+  }
+  const bl = keep(await openBootloader(false));
+  status((await bl.boot()) ? "Starting the application." :
+         "No valid application: the device stays in the bootloader.", "ok");
+  return bl;
+}));
+
+if (!("hid" in navigator)) {
+  $("unsupported").style.display = "block";
+  ui.update.disabled = ui.info.disabled = ui.boot.disabled = true;
+  busy = true;
+}
+</script>
+</body>
+</html>
