@@ -9,7 +9,7 @@
 #include <libopencm3/stm32/dma.h>
 #include <libopencm3/stm32/timer.h>
 
-#include "usb_audio_uac1.h"
+#include "usb_audio.h"
 #include "audio_adc.h"
 
 #ifndef M_PI

@@ -21,7 +21,9 @@
 
 /* Global USB device handle (only used here) */
 static usbd_device *usbdev;
-static uint8_t control_buffer[128];
+/* Holds the whole configuration descriptor for GET_DESCRIPTOR (180 bytes with
+ * HID telephony and the head link); libopencm3 truncates it silently. */
+static uint8_t control_buffer[256];
 
 /* -------------------------------------------------------------------------- */
 /* CLOCK SETUP                                                                */
@@ -70,7 +72,7 @@ static void usb_setup(void)
                        sizeof(control_buffer));
 
     usbd_register_set_config_callback(usbdev, usb_set_config);
-    /* UAC1 config descriptor (9-byte endpoints) + Feature Unit mute/volume. */
+    /* Audio class requests (clock, Feature Unit mute/volume) + HID. */
     usb_register_audio_control_handlers(usbdev);
 }
 
