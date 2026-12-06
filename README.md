@@ -221,13 +221,19 @@ reports and adds interrupt OUT endpoint 0x03. Both endpoints are 64 bytes, polle
 | Report | Direction | Contents (after the report ID) |
 |---|---|---|
 | Input 2 | Device → host | Length byte (0-62), then that many raw bytes from the head, zero padded to 63 |
-| Output 2 | Host → device | Length byte 42, then **one whole display frame**, zero padded to 63 |
+| Output 2 | Host → device | Length byte 42, then **one whole display frame**, zero padded to 63; length 0 releases the display |
 
-**Display.** The host sends a frame only when the display changes. The firmware double buffers it and resends the current
+**Display.** The host sends a frame when the display changes. The firmware double buffers it and resends the current
 frame to the head every 26 ms by itself (a frame takes 21.9 ms on the wire), so the refresh never depends on host
 scheduling or USB timing. A new frame takes over at the next frame boundary, never part-way through one. Frames must be
-42 bytes with bit 7 set in the first byte only (the head's sync marker); anything else is rejected. Nothing is sent to
-the head until the host's first frame; after that the last frame keeps being refreshed, even if the host program exits.
+42 bytes with bit 7 set in the first byte only (the head's sync marker); anything else is rejected.
+
+**No host: dashes.** HID has no "port closed" signal, so the firmware cannot tell when the host program exits. Instead
+the host must also resend its current frame as a keepalive, at least every 1.5 s (`HEAD_HOST_TIMEOUT_MS`; every 500 ms
+is a good rate). Without one for 1.5 s, because the program crashed or hung, the head shows dashes in the frequency
+digits (channel digits blank, backlight off, so it is not intrusive), so a stale display never looks valid. The dashes
+also show at once on a length-0 display report (send it when the program exits cleanly), on USB reset or suspend (host
+asleep, cable unplugged), and from power-up until the first frame.
 
 **Keypad.** The head sends 13-byte frames starting 0x80 about 100 times a second on its own, with or without display
 frames. They go to the host unchanged, so host code that framed them from the adapter's serial port works as is. While
@@ -236,10 +242,10 @@ about half a second of old frames first.
 
 ```sh
 tools/head_display.py blink     # all segments on/off every second, printing keypad changes
-tools/head_display.py on|off|watch
+tools/head_display.py on|off|watch|release
 ```
 
-Counters are in `head_uart_stats` and `head_link_stats` (read over SWD). bcdDevice is 2.07 with the link.
+Counters are in `head_uart_stats` (including `host_timeouts` and `host_releases`) and `head_link_stats` (read over SWD). bcdDevice is 2.07 with the link.
 Once the interface has an OUT endpoint, hosts send every output report there, including telephony's LED report 1; the
 firmware routes it by report ID.
 
