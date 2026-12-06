@@ -30,6 +30,18 @@ static bool next_ready;         /* frame_next holds a frame not yet shown */
 static bool have_frame;         /* frame_cur is valid: refresh it */
 static uint32_t last_start_ms;
 
+/* Shown when no host is driving the display: dashes in the six frequency
+ * digits only; memory channel digits blank and backlight off, so it is not
+ * intrusive in the dark. Generated with radio-display's DisplayState
+ * (setFrequencyDisplaySegment '-', setBacklightLevel(0)). */
+static const uint8_t frame_no_host[HEAD_DISPLAY_FRAME_LEN] = {
+    0x88, 0x10, 0x20, 0x40, 0x00, 0x01, 0x02, 0x00,
+    0x02, 0x04, 0x08, 0x10, 0x20, 0x40,
+    /* the rest: 0 */
+};
+static bool host_active;        /* the host's frame is on the display */
+static uint32_t host_last_ms;   /* when the host's last valid frame came */
+
 static volatile bool tx_busy;
 static volatile uint8_t tx_pos;
 
@@ -37,6 +49,22 @@ static volatile uint8_t tx_pos;
 #define RX_BUF_LEN 256          /* power of two */
 static uint8_t rx_buf[RX_BUF_LEN];
 static volatile uint16_t rx_head, rx_tail;  /* free-running */
+
+/* Queue the dashes frame; it replaces any host frame still waiting. */
+static void show_no_host(void)
+{
+    memcpy(frame_next, frame_no_host, HEAD_DISPLAY_FRAME_LEN);
+    next_ready = true;
+    host_active = false;
+}
+
+void head_uart_host_lost(void)
+{
+    if (host_active) {
+        head_uart_stats.host_releases++;
+        show_no_host();
+    }
+}
 
 void head_uart_init(void)
 {
@@ -59,6 +87,8 @@ void head_uart_init(void)
     usart_enable(HEAD_USART);
 
     nvic_enable_irq(NVIC_USART2_IRQ);
+
+    show_no_host();     /* until the host sends its first frame */
 }
 
 void usart2_isr(void)
@@ -95,6 +125,11 @@ void usart2_isr(void)
 
 bool head_uart_set_frame(const uint8_t *frame, uint16_t len)
 {
+    if (len == 0) {
+        head_uart_host_lost();      /* app released the display */
+        return true;
+    }
+
     /* Bit 7 marks the first byte of a frame, so it must be set there and
      * nowhere else, or the head would lose sync. */
     bool ok = len == HEAD_DISPLAY_FRAME_LEN &&
@@ -110,6 +145,8 @@ bool head_uart_set_frame(const uint8_t *frame, uint16_t len)
     /* Replaces any frame still waiting: only the latest one matters. */
     memcpy(frame_next, frame, HEAD_DISPLAY_FRAME_LEN);
     next_ready = true;
+    host_active = true;
+    host_last_ms = ptt_millis();
     head_uart_stats.frames_new++;
     return true;
 }
@@ -132,6 +169,12 @@ void head_uart_poll(void)
             break;                      /* host side full: try later */
         }
         rx_tail = tail + n;
+    }
+
+    /* Host silent too long: it crashed or hung. */
+    if (host_active && (uint32_t)(now - host_last_ms) >= HEAD_HOST_TIMEOUT_MS) {
+        head_uart_stats.host_timeouts++;
+        show_no_host();
     }
 
     /* Host → head: refresh at a steady rate, swapping in a new frame only

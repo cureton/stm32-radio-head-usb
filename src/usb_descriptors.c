@@ -25,6 +25,9 @@
 #include "usb_in_ep.h"
 #include "audio_adc.h"
 #include "trace.h"
+#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
+#include "head_uart.h"
+#endif
 
 static uint8_t audio_stream_cur_altsetting = 0;
 
@@ -529,6 +532,18 @@ static void usb_bus_reset(void)
 #ifdef HID_TELEPHONY
     hid_tel_reset();
 #endif
+#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
+    head_uart_host_lost();      /* no app can be driving the display now */
+#endif
+}
+
+/* Host asleep or cable unplugged (bus idle for 3 ms; on a self-powered
+ * board an unplug looks like this too). */
+static void usb_suspend(void)
+{
+#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
+    head_uart_host_lost();
+#endif
 }
 
 /* Must be called after usbd_init() and again after every SET_CONFIGURATION,
@@ -543,6 +558,7 @@ void usb_register_audio_control_handlers(usbd_device *dev)
     hid_tel_register_control(dev);
 #endif
     usbd_register_reset_callback(dev, usb_bus_reset);
+    usbd_register_suspend_callback(dev, usb_suspend);
 }
 
 /* -------------------------------------------------------------------------- */
