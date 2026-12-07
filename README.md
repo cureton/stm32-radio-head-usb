@@ -1,27 +1,32 @@
-# STM32 USB Microphone
+# STM32 radio head USB adapter
 
-A USB Audio Class 2 (UAC2) microphone built from an STM32F411CE board and an analog mic preamp, with a push-to-talk button.
-Plug it into a computer and it shows up as a standard USB microphone. No drivers needed.
+Firmware for an STM32F411CE "Black Pill" board that connects a Yaesu FT-9700 head unit and its hand mic to a computer
+over USB. All connections are to the head's own link to the radio body. The computer sees:
 
-![Mic preamp wired to PB1 on an STM32F411CE board, connected over USB to a host PC](docs/hardware.svg)
+- a **USB Audio Class 2 (UAC2) microphone** carrying the hand mic's audio, muted unless the mic's PTT is held;
+- **HID telephony**, which keeps a call app's own mute (e.g. Teams) in step with PTT;
+- a **HID head link** that sends display frames to the head and receives its key, knob and PTT frames, plus the
+  head's power button.
+
+No drivers needed. The application is updated over USB through a HID bootloader, from a script or a web page (see
+[Firmware update](#firmware-update-over-usb-hid-bootloader)).
+
+![Hand mic plugged into an FT-9700 head unit, whose link to the radio body (TX, RX, mic audio, power button, ground) is wired to a Black Pill board, connected over USB to a computer](docs/hardware.svg)
 
 - **Format:** 16 kHz (wideband voice, audio up to ~6.3 kHz), mono, 16-bit PCM
 - **Input:** PB1 (ADC1_IN9), sampled at 64 kHz (4× oversampled)
-- **Processing:** 95-tap FIR anti-alias filter (−3 dB at 6.25 kHz), decimation by 4, DC blocker
+- **Processing:** 95-tap FIR anti-alias filter (−3 dB at 6.25 kHz), decimation by 4, DC blocker, de-emphasis, PTT mute
+  gate
 - **USB:** full-speed isochronous IN endpoint, asynchronous (sends 15/16/17 samples per frame to track clock drift)
 - **Built with:** [libopencm3](https://github.com/libopencm3/libopencm3), no vendor HAL
 
 ## How it works
 
-```
-mic ─► preamp ─► PB1 ─► ADC1 ──DMA──► ring buffer ─► FIR + ÷4 + DC block ─► FIFO ─► USB iso IN
-                         ▲                                                          (1 packet / ms)
-                    TIM2 @ 64 kHz
-```
+![Audio pipeline: mic audio on PB1, ADC1 at 64 kHz triggered by TIM2, DMA ring, FIR and decimation by 4, DC blocker, de-emphasis, mute gate driven by PTT and host mute, FIFO, USB isochronous IN to the computer](docs/audio-pipeline.svg)
 
 1. **TIM2** triggers **ADC1** at 64 kHz from the 25 MHz crystal (96 MHz system clock).
 2. **DMA2 Stream0** copies conversions into a circular buffer and interrupts on each half (every 1 ms, one packet's worth of output).
-3. The interrupt handler low-pass filters, keeps every 4th sample, removes the DC offset, and pushes 16-bit samples into a FIFO.
+3. The interrupt handler low-pass filters, keeps every 4th sample, removes the DC offset, applies de-emphasis, and passes the samples through the mute gate (PTT; see [Push-to-talk](#push-to-talk)) into a FIFO of 16-bit samples.
 4. On each USB frame, the IN-completion callback sends the next packet. The ADC clock and the host's USB clock differ slightly, so the packet carries 15, 16 or 17 samples to keep the FIFO near its target level (about 4 ms of latency).
 
 Capture starts when the host opens the microphone and stops when it closes it. Any packet still queued from the previous
@@ -34,16 +39,21 @@ latency target all follow from it.
 
 | Board pin | Connects to | Purpose |
 |---|---|---|
-| **PB1** | Preamp `OUT` | Analog audio input (ADC1_IN9) |
-| 3V3 / GND | Preamp `VDD` / `GND` | Preamp power |
+| **PA3** | Head link TX | USART2 RX: key, knob and PTT frames from the head, 19200 8N1 |
+| **PA2** | Head link RX | USART2 TX: display frames to the head |
+| **PB1** | Head link mic audio | Analog audio input (ADC1_IN9) |
+| **PA0** | Head link power button, or the board's KEY button | With the head: power button, reported to the host as HID input report 3 (see [Head link](#head-link-ft-9700-head-unit)). Without the head UART (`HEAD_LINK=0`): push-to-talk, low (pressed) = unmuted. Internal pull-up enabled |
+| **GND** | Head link ground | Common ground |
 | PA11 / PA12 | USB D− / D+ | USB full-speed |
 | SWDIO / SWCLK / GND | ST-Link | Flashing and debugging |
 | PC13 | On-board LED (active low) | Mic state: off = muted, on = live (PTT held), blinking = latched open from a call app (see [Calls](#calls-hid-telephony)) |
-| PA0 | KEY / power button, or any button to GND | With the head: power button, reported to the host as HID input report 3 (see [Head link](#head-link-ft-9700-head-unit)). Without the head UART (`HEAD_LINK=0`): push-to-talk, low (pressed) = unmuted. Internal pull-up enabled |
 
-**Preamp:** a bare electret capsule gives millivolts, far too little for the ADC, so use a mic module with a gain stage.
-A **MAX9814** module (with automatic gain control, output centred around 1.25 V) works well. A MAX4466 also works.
-Power it from the board's clean 3.3 V and keep its ground close to the board's ground.
+**Levels:** the STM32 runs at 3.3 V. Check that the head's serial lines and power button line suit it, and that the mic
+audio on PB1 stays within 0-3.3 V (the firmware removes any DC bias, so the signal can sit anywhere in that range).
+The mic audio is pre-emphasised like any radio mic; the firmware's de-emphasis (`DEEMPHASIS_US`, 750 µs) flattens it.
+
+**Without the head** (`HEAD_LINK=0`) the board is a plain USB microphone: wire a mic module with a gain stage (e.g. a
+**MAX9814**, powered from the board's 3.3 V) to PB1 and use the KEY button on PA0 as push-to-talk.
 
 The code assumes a **25 MHz HSE crystal**, as on the common "Black Pill" STM32F411CE boards.
 
