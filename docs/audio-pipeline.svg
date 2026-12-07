@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 360" width="1100" height="360" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5f6368"/>
+    </marker>
+    <marker id="arrow-ptt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1a73e8"/>
+    </marker>
+  </defs>
+
+  <rect width="1100" height="360" rx="16" fill="#f8f9fa"/>
+
+  <!-- Box styles: input/host grey, peripheral blue, DMA interrupt purple, USB green. -->
+
+  <!-- ===================== Row 1 ===================== -->
+  <!-- TIM2 trigger into the ADC -->
+  <rect x="270" y="14" width="100" height="24" rx="12" fill="#ffffff" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="320" y="30" font-size="11" fill="#1a73e8" text-anchor="middle">TIM2 · 64 kHz</text>
+  <line x1="320" y1="38" x2="320" y2="58" stroke="#1a73e8" stroke-width="2" marker-end="url(#arrow-ptt)"/>
+
+  <g text-anchor="middle">
+    <!-- 1 mic audio -->
+    <rect x="30" y="60" width="150" height="70" rx="10" fill="#f1f3f4" stroke="#9aa0a6" stroke-width="1.5"/>
+    <text x="105" y="86" font-size="13" font-weight="bold" fill="#202124">Mic audio</text>
+    <text x="105" y="104" font-size="11" fill="#5f6368">PB1 (ADC1_IN9)</text>
+    <text x="105" y="119" font-size="11" fill="#5f6368">from the head's link</text>
+
+    <!-- 2 ADC -->
+    <rect x="245" y="60" width="150" height="70" rx="10" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+    <text x="320" y="86" font-size="13" font-weight="bold" fill="#202124">ADC1</text>
+    <text x="320" y="104" font-size="11" fill="#5f6368">12-bit, 64 kHz</text>
+    <text x="320" y="119" font-size="11" fill="#5f6368">4× oversampled</text>
+
+    <!-- 3 DMA -->
+    <rect x="460" y="60" width="150" height="70" rx="10" fill="#e8f0fe" stroke="#1a73e8" stroke-width="1.5"/>
+    <text x="535" y="86" font-size="13" font-weight="bold" fill="#202124">DMA2 ring</text>
+    <text x="535" y="104" font-size="11" fill="#5f6368">two 1 ms halves</text>
+    <text x="535" y="119" font-size="11" fill="#5f6368">interrupt per half</text>
+
+    <!-- 4 FIR + decimate -->
+    <rect x="675" y="60" width="150" height="70" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="1.5"/>
+    <text x="750" y="86" font-size="13" font-weight="bold" fill="#202124">FIR + ÷4</text>
+    <text x="750" y="104" font-size="11" fill="#5f6368">95 taps, −3 dB 6.25 kHz</text>
+    <text x="750" y="119" font-size="11" fill="#5f6368">64 → 16 kHz</text>
+
+    <!-- 5 DC blocker -->
+    <rect x="890" y="60" width="150" height="70" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="1.5"/>
+    <text x="965" y="86" font-size="13" font-weight="bold" fill="#202124">DC blocker</text>
+    <text x="965" y="104" font-size="11" fill="#5f6368">high-pass, ~6 Hz</text>
+    <text x="965" y="119" font-size="11" fill="#5f6368">removes the bias</text>
+  </g>
+
+  <g stroke="#5f6368" stroke-width="2" fill="none">
+    <line x1="180" y1="95" x2="243" y2="95" marker-end="url(#arrow)"/>
+    <line x1="395" y1="95" x2="458" y2="95" marker-end="url(#arrow)"/>
+    <line x1="610" y1="95" x2="673" y2="95" marker-end="url(#arrow)"/>
+    <line x1="825" y1="95" x2="888" y2="95" marker-end="url(#arrow)"/>
+    <!-- wrap from the end of row 1 to the start of row 2 -->
+    <path d="M965,130 L965,152 Q965,160 957,160 L113,160 Q105,160 105,168 L105,188" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- ===================== Row 2 ===================== -->
+  <g text-anchor="middle">
+    <!-- 6 de-emphasis -->
+    <rect x="30" y="190" width="150" height="70" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="1.5"/>
+    <text x="105" y="216" font-size="13" font-weight="bold" fill="#202124">De-emphasis</text>
+    <text x="105" y="234" font-size="11" fill="#5f6368">750 µs, 0 dB at 1 kHz</text>
+    <text x="105" y="249" font-size="11" fill="#5f6368">for the radio mic</text>
+
+    <!-- 7 mute gate -->
+    <rect x="245" y="190" width="150" height="70" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="2.5"/>
+    <text x="320" y="216" font-size="13" font-weight="bold" fill="#202124">Mute gate</text>
+    <text x="320" y="234" font-size="11" fill="#5f6368">30 ms lookahead</text>
+    <text x="320" y="249" font-size="11" fill="#5f6368">fades: 2 ms out, 5 ms in</text>
+
+    <!-- 8 FIFO -->
+    <rect x="460" y="190" width="150" height="70" rx="10" fill="#f3e8fd" stroke="#9334e6" stroke-width="1.5"/>
+    <text x="535" y="216" font-size="13" font-weight="bold" fill="#202124">FIFO</text>
+    <text x="535" y="234" font-size="11" fill="#5f6368">16-bit samples</text>
+    <text x="535" y="249" font-size="11" fill="#5f6368">kept near 4 ms</text>
+
+    <!-- 9 USB iso IN -->
+    <rect x="675" y="190" width="150" height="70" rx="10" fill="#e6f4ea" stroke="#188038" stroke-width="1.5"/>
+    <text x="750" y="216" font-size="13" font-weight="bold" fill="#202124">USB isochronous IN</text>
+    <text x="750" y="234" font-size="11" fill="#5f6368">one packet per 1 ms</text>
+    <text x="750" y="249" font-size="11" fill="#5f6368">15, 16 or 17 samples</text>
+
+    <!-- 10 host -->
+    <rect x="890" y="190" width="150" height="70" rx="10" fill="#f1f3f4" stroke="#9aa0a6" stroke-width="1.5"/>
+    <text x="965" y="216" font-size="13" font-weight="bold" fill="#202124">Computer</text>
+    <text x="965" y="234" font-size="11" fill="#5f6368">UAC2 microphone</text>
+    <text x="965" y="249" font-size="11" fill="#5f6368">16 kHz, mono, 16-bit</text>
+  </g>
+
+  <g stroke="#5f6368" stroke-width="2" fill="none">
+    <line x1="180" y1="225" x2="243" y2="225" marker-end="url(#arrow)"/>
+    <line x1="395" y1="225" x2="458" y2="225" marker-end="url(#arrow)"/>
+    <line x1="610" y1="225" x2="673" y2="225" marker-end="url(#arrow)"/>
+    <line x1="825" y1="225" x2="888" y2="225" marker-end="url(#arrow)"/>
+  </g>
+
+  <!-- Inputs to the mute gate -->
+  <g stroke-width="2" fill="none">
+    <line x1="285" y1="292" x2="285" y2="262" stroke="#1a73e8" marker-end="url(#arrow-ptt)"/>
+    <line x1="355" y1="292" x2="355" y2="262" stroke="#5f6368" marker-end="url(#arrow)"/>
+  </g>
+  <rect x="150" y="292" width="160" height="24" rx="12" fill="#ffffff" stroke="#1a73e8" stroke-width="1.5"/>
+  <text x="230" y="308" font-size="11" fill="#1a73e8" text-anchor="middle">PTT (head keypad frames)</text>
+  <rect x="330" y="292" width="150" height="24" rx="12" fill="#ffffff" stroke="#9aa0a6" stroke-width="1.5"/>
+  <text x="405" y="308" font-size="11" fill="#5f6368" text-anchor="middle">host mute / volume</text>
+
+  <!-- FIFO level sets the packet size -->
+  <path d="M535,262 L535,280 Q535,286 541,286 L744,286 Q750,286 750,280 L750,264"
+        fill="none" stroke="#188038" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+  <text x="642" y="302" font-size="11" fill="#188038" text-anchor="middle">fill level sets the packet size</text>
+
+  <!-- Legend -->
+  <g font-size="11" fill="#5f6368">
+    <rect x="600" y="328" width="14" height="14" rx="3" fill="#e8f0fe" stroke="#1a73e8"/>
+    <text x="620" y="339">peripherals</text>
+    <rect x="705" y="328" width="14" height="14" rx="3" fill="#f3e8fd" stroke="#9334e6"/>
+    <text x="725" y="339">DMA interrupt, every 1 ms</text>
+    <rect x="890" y="328" width="14" height="14" rx="3" fill="#e6f4ea" stroke="#188038"/>
+    <text x="910" y="339">USB</text>
+  </g>
+</svg>
