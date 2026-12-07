@@ -3,8 +3,8 @@
 #include <stdint.h>
 
 /*
- * Event log in RAM for debugging host interaction (EVENT_TRACE=1, on with
- * HID_TELEPHONY). Read it over SWD while the firmware runs: trace_count is
+ * Event log in RAM for debugging host interaction (EVENT_TRACE=1, the
+ * default). Read it over SWD while the firmware runs: trace_count is
  * the total number of events; the newest is trace_buf[(trace_count - 1) %
  * TRACE_LEN]. Times are SysTick milliseconds since boot.
  */

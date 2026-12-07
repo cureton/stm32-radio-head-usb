@@ -5,7 +5,7 @@
 #include <libopencm3/usb/usbd.h>
 
 /*
- * HID telephony interface (HID_TELEPHONY=1): makes the device look like a
+ * HID telephony interface: makes the device look like a
  * headset's call-control buttons to apps such as Microsoft Teams, which keep
  * their own mute state and ignore the OS microphone mute.
  *

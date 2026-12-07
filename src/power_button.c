@@ -1,7 +1,5 @@
 #include "power_button.h"
 
-#if POWER_BUTTON
-
 #include <libopencm3/stm32/gpio.h>
 #include <libopencm3/stm32/rcc.h>
 
@@ -77,5 +75,3 @@ void power_button_report_sent(void)
     report_pending = false;
     power_button_stats.reports_sent++;
 }
-
-#endif /* POWER_BUTTON */

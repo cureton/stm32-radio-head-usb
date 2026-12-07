@@ -1,5 +1,3 @@
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
-
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -225,5 +223,3 @@ void head_uart_poll(void)
     tx_busy = true;
     usart_enable_tx_interrupt(HEAD_USART);  /* TXE is set: ISR sends byte 0 */
 }
-
-#endif /* HEAD_LINK && !HEAD_LINK_LOOPBACK */

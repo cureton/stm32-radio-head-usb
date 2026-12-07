@@ -7,14 +7,14 @@
 #include "boot_entry.h"
 
 /*
- * Head link (HEAD_LINK=1): a byte pipe between the host and the FT-9700 head
+ * Head link: a byte pipe between the host and the FT-9700 head
  * unit, carried on a vendor-defined collection of the HID interface so it
  * needs no extra IN endpoint (all three spare IN endpoints are taken by the
  * audio stream, the UAC2 status interrupt and the HID telephony reports).
  *
  *   Input report 2  (EP 0x83 IN, shared with telephony report 1)
  *   Output report 2 (EP 0x03 OUT, or SET_REPORT on the control pipe)
- *   Input report 3  power button, 1 bit (power_button.h; head UART builds)
+ *   Input report 3  power button, 1 bit (power_button.h)
  *   Feature report 4 enter the bootloader (boot_entry.h)
  *
  * Both are 63 bytes after the report ID: a length byte (0..62) then that many
@@ -25,20 +25,11 @@
  *           read them from here.
  *   Output: one whole 42-byte display frame, sent only when the display
  *           changes; the firmware refreshes the head by itself (head_uart.h).
- *
- * With HEAD_LINK_LOOPBACK=1 there is no UART: output bytes, whatever they
- * are, come straight back as input (transport test, tools/head_link_test.py).
  */
 
 #define HEAD_LINK_REPORT_ID     2
 #define HEAD_LINK_REPORT_LEN    63      /* after the report ID */
 #define HEAD_LINK_CHUNK_MAX     (HEAD_LINK_REPORT_LEN - 1)
-
-#if POWER_BUTTON
-#define HEAD_LINK_EXTRA_DESC    POWER_BUTTON_REPORT_DESC, BOOT_ENTRY_REPORT_DESC,
-#else
-#define HEAD_LINK_EXTRA_DESC    BOOT_ENTRY_REPORT_DESC,
-#endif
 
 /* Vendor collection, appended to the HID report descriptor. */
 #define HEAD_LINK_REPORT_DESC                                               \
@@ -54,7 +45,8 @@
     0x81, 0x02,         /*   Input (Data, Var, Abs) */                      \
     0x09, 0x03,         /*   Usage (0x03): to the head */                   \
     0x91, 0x02,         /*   Output (Data, Var, Abs) */                     \
-    HEAD_LINK_EXTRA_DESC                                                    \
+    POWER_BUTTON_REPORT_DESC,                                               \
+    BOOT_ENTRY_REPORT_DESC,                                                 \
     0xC0                /* End Collection */
 
 struct head_link_stats {

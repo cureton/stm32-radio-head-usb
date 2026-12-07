@@ -7,14 +7,14 @@
 enum {
     IFACE_AUDIO_CONTROL = 0,
     IFACE_AUDIO_STREAM  = 1,
-    IFACE_HID           = 2,    /* HID_TELEPHONY builds only */
+    IFACE_HID           = 2,    /* telephony + head link */
 };
 
 /* Endpoint addresses */
 #define EP_AUDIO_IN     0x81    /* iso IN: audio samples */
 #define EP_AUDIO_STATUS 0x82    /* interrupt IN: AC status words */
 #define EP_HID_IN       0x83    /* interrupt IN: HID telephony + head link */
-#define EP_HID_OUT      0x03    /* interrupt OUT: head link (HEAD_LINK) */
+#define EP_HID_OUT      0x03    /* interrupt OUT: head link */
 
 /* Descriptors exposed to main.c */
 extern const struct usb_device_descriptor  dev_descriptor;
