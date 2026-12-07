@@ -18,7 +18,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from head_link_test import find_device  # noqa: E402
+from head_display import find_device  # noqa: E402
 
 POWER_REPORT_ID = 3
 POWER_REPORT_LEN = 2
