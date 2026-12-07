@@ -1,0 +1,91 @@
+# Builds the bootloader and the application on every push to main and every
+# pull request (files downloadable from the run page). Pushing a tag v<major>.<minor>
+# matching the application's bcdDevice (e.g. `git tag v3.09 && git push origin v3.09`)
+# also creates a GitHub Release with the files attached.
+
+name: firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write           # to create the release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true  # libopencm3
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+              gcc-arm-none-eabi libnewlib-arm-none-eabi make
+          arm-none-eabi-gcc --version | head -1
+
+      - name: Build libopencm3
+        run: make -C libopencm3 TARGETS=stm32/f4 -j"$(nproc)"
+
+      - name: Build firmware
+        run: |
+          make -C bootloader -j"$(nproc)"
+          make -C src -j"$(nproc)"
+
+      - name: Version
+        id: version
+        run: |
+          version=$(python3 tools/fw_version.py src/microphone.elf src/microphone.bin)
+          echo "application bcdDevice $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the application's bcdDevice $version (src/usb_descriptors.c)"
+            exit 1
+          fi
+
+      - name: Package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir dist
+          cp src/microphone.bin        "dist/radio-head-app-$VERSION.bin"
+          cp src/microphone.elf        "dist/radio-head-app-$VERSION.elf"
+          cp bootloader/bootloader.bin dist/radio-head-bootloader.bin
+          cp bootloader/bootloader.elf dist/radio-head-bootloader.elf
+          # Blank board over ST-Link: bootloader padded to 16 KB, then the application.
+          python3 - "$VERSION" <<'PY'
+          import sys
+          bl = open("dist/radio-head-bootloader.bin", "rb").read()
+          app = open("dist/radio-head-app-%s.bin" % sys.argv[1], "rb").read()
+          assert len(bl) <= 16384, "bootloader larger than sector 0"
+          open("dist/radio-head-full-%s.bin" % sys.argv[1], "wb").write(bl.ljust(16384, b"\xff") + app)
+          PY
+          cp tools/fw_update.html      dist/
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radio-head-firmware-${{ steps.version.outputs.version }}
+          path: dist/
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<EOF
+          Application bcdDevice ${{ steps.version.outputs.version }} (default build options).
+
+          - \`radio-head-app-*.bin\`: update over USB with \`tools/fw_update.html\` (Chrome/Edge) or \`tools/fw_update.py\`.
+          - \`radio-head-full-*.bin\`: bootloader + application, for a blank board over ST-Link at 0x08000000.
+          - \`radio-head-bootloader.bin\`: the bootloader alone (sector 0, 0x08000000).
+          - \`.elf\` files are for debugging.
+          EOF
+          gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes
