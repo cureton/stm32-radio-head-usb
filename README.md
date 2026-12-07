@@ -75,10 +75,10 @@ The application is linked to run behind the bootloader (from `0x08004000`), so a
 
 ### Releases (GitHub Actions)
 
-`.github/workflows/firmware.yml` builds the bootloader and the application on every push to `main` and every pull request; the files are downloadable from the run's page. To make a release, tag the commit with the application's version, which is its USB `bcdDevice` (`src/usb_descriptors.c`, currently 3.09):
+`.github/workflows/firmware.yml` builds the bootloader and the application on every push to `main` and every pull request; the files are downloadable from the run's page. To make a release, tag the commit with the application's version, which is its USB `bcdDevice` (`src/usb_descriptors.c`, currently 3.10):
 
 ```sh
-git tag v3.09 && git push origin v3.09
+git tag v3.10 && git push origin v3.10
 ```
 
 The workflow checks that the tag matches (`tools/fw_version.py` reads `bcdDevice` from the built image) and creates a GitHub Release with:

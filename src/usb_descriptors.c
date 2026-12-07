@@ -37,7 +37,7 @@ const struct usb_device_descriptor dev_descriptor = {
     .idProduct          = 0x0002, /* your PID */
     /* Bump when descriptors change: Windows caches them per VID/PID/bcdDevice.
      * Also the release version (tools/fw_version.py, the v<version> tag). */
-    .bcdDevice          = 0x0309,
+    .bcdDevice          = 0x0310,
     .iManufacturer      = 1,
     .iProduct           = 2,
     .iSerialNumber       = 3,
