@@ -11,16 +11,10 @@
 #include "usb_descriptors.h"
 #include "audio_adc.h"
 #include "ptt.h"
-#ifdef HID_TELEPHONY
 #include "hid_telephony.h"
-#endif
-#ifdef HEAD_LINK
 #include "head_link.h"
-#ifndef HEAD_LINK_LOOPBACK
 #include "head_uart.h"
 #include "power_button.h"
-#endif
-#endif
 
 /* Global USB device handle (only used here) */
 static usbd_device *usbdev;
@@ -94,11 +88,9 @@ static void live_led_update(void)
     static int last = -1;
     bool live = !audio_device_muted();
 
-#ifdef HID_TELEPHONY
     if (live && hid_tel_latched_open() && !ptt_pressed()) {
         live = (ptt_millis() / LATCHED_BLINK_MS) & 1;
     }
-#endif
 
     if (live != last) {
         last = live;
@@ -136,32 +128,20 @@ int main(void)
     audio_adc_init();   /* PB1 analog input; capture starts on USB alt 1 */
 
     usb_set_unique_serial();
-#ifdef PTT_BUTTON
     ptt_init();         /* PTT drives Feature Unit mute; starts muted */
-#endif
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
     head_uart_init();   /* USART2 PA2/PA3 to the FT-9700 head */
     power_button_init();    /* PA0, reported as HID input report 3 */
-#endif
     usb_setup();
 
     while (1) {
         usbd_poll(usbdev);
-#ifdef PTT_BUTTON
         ptt_poll();
-#endif
         audio_status_poll(usbdev);
         live_led_update();
-#ifdef HID_TELEPHONY
         hid_tel_poll(usbdev);
-#endif
-#ifdef HEAD_LINK
-#ifndef HEAD_LINK_LOOPBACK
         head_uart_poll();
         power_button_poll();
-#endif
         head_link_poll(usbdev);
-#endif
     }
 
     return 0;

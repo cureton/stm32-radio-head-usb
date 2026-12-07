@@ -9,27 +9,13 @@
 
 #include "usb_audio.h"
 #include "usb_descriptors.h"
-#ifdef HID_TELEPHONY
 #include "hid_telephony.h"
-#define HID_INTERFACES 1
-#else
-#define HID_INTERFACES 0
-#endif
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
-#define HEAD_LINK_BCD 4     /* head link + power button report */
-#elif defined(HEAD_LINK)
-#define HEAD_LINK_BCD 2
-#else
-#define HEAD_LINK_BCD 0
-#endif
 
 #include "audio_ep_next_frame.h"
 #include "usb_in_ep.h"
 #include "audio_adc.h"
 #include "trace.h"
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
 #include "head_uart.h"
-#endif
 
 static uint8_t audio_stream_cur_altsetting = 0;
 
@@ -50,12 +36,8 @@ const struct usb_device_descriptor dev_descriptor = {
     .idVendor           = 0x1209, /* pid.codes community VID */
     .idProduct          = 0x0002, /* your PID */
     /* Bump when descriptors change: Windows caches them per VID/PID/bcdDevice.
-     * The low nibble is odd when the HID telephony interface is present,
-     * plus 2 with the head link collection and OUT endpoint, plus 4 instead
-     * when the head UART build adds the power button report. Major 3: the
-     * application runs behind the bootloader and the head link collection
-     * has the enter-bootloader feature report. */
-    .bcdDevice          = 0x0304 + HID_INTERFACES + HEAD_LINK_BCD,
+     * Also the release version (tools/fw_version.py, the v<version> tag). */
+    .bcdDevice          = 0x0309,
     .iManufacturer      = 1,
     .iProduct           = 2,
     .iSerialNumber       = 3,
@@ -266,12 +248,10 @@ static const struct usb_interface interfaces[] = {
         .altsetting     = audio_as_iface,
         .cur_altsetting = &audio_stream_cur_altsetting,   /* REQUIRED */
     },
-#ifdef HID_TELEPHONY
     {
         .num_altsetting = 1,
         .altsetting     = hid_tel_iface,
     },
-#endif
 };
 
 /* -------------------------------------------------------------------------- */
@@ -282,7 +262,7 @@ const struct usb_config_descriptor config_descriptor = {
     .bLength             = USB_DT_CONFIGURATION_SIZE,
     .bDescriptorType     = USB_DT_CONFIGURATION,
     .wTotalLength        = 0,   /* filled in by library */
-    .bNumInterfaces      = 2 + HID_INTERFACES,
+    .bNumInterfaces      = 3,
     .bConfigurationValue = 1,
     .iConfiguration      = 0,
     .bmAttributes        = 0x80, /* bus powered */
@@ -534,21 +514,15 @@ static void usb_bus_reset(void)
 {
     usb_configured = false;
     TRACE(TR_USB_RESET, 0, 0);
-#ifdef HID_TELEPHONY
     hid_tel_reset();
-#endif
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
     head_uart_host_lost();      /* no app can be driving the display now */
-#endif
 }
 
 /* Host asleep or cable unplugged (bus idle for 3 ms; on a self-powered
  * board an unplug looks like this too). */
 static void usb_suspend(void)
 {
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
     head_uart_host_lost();
-#endif
 }
 
 /* Must be called after usbd_init() and again after every SET_CONFIGURATION,
@@ -559,9 +533,7 @@ void usb_register_audio_control_handlers(usbd_device *dev)
         USB_REQ_TYPE_CLASS | USB_REQ_TYPE_INTERFACE,
         USB_REQ_TYPE_TYPE | USB_REQ_TYPE_RECIPIENT,
         audio_class_request);
-#ifdef HID_TELEPHONY
     hid_tel_register_control(dev);
-#endif
     usbd_register_reset_callback(dev, usb_bus_reset);
     usbd_register_suspend_callback(dev, usb_suspend);
 }
@@ -672,9 +644,7 @@ static void audio_sof_callback(void)
         audio_chain_restarts++;
         audio_queue_packet(audio_usbdev);
     }
-#ifdef HID_TELEPHONY
     hid_tel_sof();
-#endif
 }
 
 static void audio_in_complete(usbd_device *dev, uint8_t ep)
@@ -751,9 +721,7 @@ void usb_set_config(usbd_device *usbd_dev, uint16_t wValue)
                   USB_ENDPOINT_ATTR_INTERRUPT,
                   AUDIO_STATUS_FIFO_SIZE,
                   NULL);
-#ifdef HID_TELEPHONY
     hid_tel_set_config(usbd_dev);
-#endif
 
     usbd_register_set_altsetting_callback(usbd_dev, audio_set_interface);
     usbd_register_sof_callback(usbd_dev, audio_sof_callback);

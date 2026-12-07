@@ -42,7 +42,7 @@ latency target all follow from it.
 | **PA3** | Head link TX | USART2 RX: key, knob and PTT frames from the head, 19200 8N1 |
 | **PA2** | Head link RX | USART2 TX: display frames to the head |
 | **PB1** | Head link mic audio | Analog audio input (ADC1_IN9) |
-| **PA0** | Head link power button, or the board's KEY button | With the head: power button, reported to the host as HID input report 3 (see [Head link](#head-link-ft-9700-head-unit)). Without the head UART (`HEAD_LINK=0`): push-to-talk, low (pressed) = unmuted. Internal pull-up enabled |
+| **PA0** | Head link power button (the board's KEY button does the same) | Power button, reported to the host as HID input report 3 (see [Head link](#head-link-ft-9700-head-unit)); held at reset, it keeps the board in the bootloader. Internal pull-up enabled |
 | **GND** | Head link ground | Common ground |
 | PA11 / PA12 | USB D− / D+ | USB full-speed |
 | SWDIO / SWCLK / GND | ST-Link | Flashing and debugging |
@@ -51,9 +51,6 @@ latency target all follow from it.
 **Levels:** the STM32 runs at 3.3 V. Check that the head's serial lines and power button line suit it, and that the mic
 audio on PB1 stays within 0-3.3 V (the firmware removes any DC bias, so the signal can sit anywhere in that range).
 The mic audio is pre-emphasised like any radio mic; the firmware's de-emphasis (`DEEMPHASIS_US`, 750 µs) flattens it.
-
-**Without the head** (`HEAD_LINK=0`) the board is a plain USB microphone: wire a mic module with a gain stage (e.g. a
-**MAX9814**, powered from the board's 3.3 V) to PB1 and use the KEY button on PA0 as push-to-talk.
 
 The code assumes a **25 MHz HSE crystal**, as on the common "Black Pill" STM32F411CE boards.
 
@@ -78,7 +75,7 @@ The application is linked to run behind the bootloader (from `0x08004000`), so a
 
 ### Releases (GitHub Actions)
 
-`.github/workflows/firmware.yml` builds the bootloader and the application (default options) on every push to `main` and every pull request; the files are downloadable from the run's page. To make a release, tag the commit with the application's version, which is its USB `bcdDevice` (`src/usb_descriptors.c`, 3.09 for the default build):
+`.github/workflows/firmware.yml` builds the bootloader and the application on every push to `main` and every pull request; the files are downloadable from the run's page. To make a release, tag the commit with the application's version, which is its USB `bcdDevice` (`src/usb_descriptors.c`, currently 3.09):
 
 ```sh
 git tag v3.09 && git push origin v3.09
@@ -166,8 +163,8 @@ on a bare chip. It stays in the bootloader (LED blinking) when:
 
 So an interrupted or failed update cannot leave a half-written application running: run `fw_update.py` again. The
 bootloader never writes its own sector, and the build refuses an application ELF that would program anything below
-`0x08004000`. Without the head link collection (`HEAD_LINK=0` or `HID_TELEPHONY=0`) there is no feature report 4: hold
-PA0 while plugging in instead. The update protocol (64-byte reports: info, erase sector, write, read, CRC, boot) is
+`0x08004000`. If the application cannot be asked (it is not running, or hangs), hold PA0 while plugging in instead.
+The update protocol (64-byte reports: info, erase sector, write, read, CRC, boot) is
 documented in `common/boot_shared.h`.
 
 ## Testing
@@ -229,18 +226,15 @@ If the analog signal itself is too weak or too strong, adjust `ADC_TO_PCM_GAIN` 
 
 ## Push-to-talk
 
-With `PTT_BUTTON=1` (the default) push-to-talk drives the Mute control: held = unmuted, released = muted. The source is:
+The hand mic's PTT drives the Mute control: held = unmuted, released = muted. The device starts muted.
 
-- **With the head** (`HEAD_LINK=1`, the default): the hand mic's PTT line. The head samples it as a voltage and sends it
-  as a 7-bit level in byte 2 of each keypad frame (measured with an HM-48 mic: `0x7f` released, `0x0c`-`0x0d` held;
-  other mic models may differ, so check `ptt_stats.head_level` idle and held and adjust the thresholds if needed). The
-  firmware picks it out of the stream itself, so PTT works whether or not anything on the host reads the keypad. It is
-  thresholded with hysteresis (`PTT_HEAD_PRESS_BELOW` / `PTT_HEAD_RELEASE_ABOVE` in `src/ptt.c`); a press must hold
-  for 20 ms (two or three frames), a release mutes at once. If keypad frames stop for 100 ms (head unplugged, cable fault), PTT counts as released, so a
-  fault never leaves the mic live. PA0 is not used.
-  `ptt_stats` (read over SWD) shows the last level, presses and releases.
-- **Without the head** (`HEAD_LINK=0`): a button on **PA0** (the board's KEY button, or any switch that pulls PA0 to
-  GND).
+- **Source:** the head samples the mic's PTT line as a voltage and sends it as a 7-bit level in byte 2 of each keypad
+  frame (HM-48 mic: `0x7f` released, `0x0c`-`0x0d` held). The firmware reads it from the stream itself, so PTT works
+  whether or not anything on the host reads the keypad.
+- **Thresholds:** below `0x40` is pressed, above `0x60` released (`src/ptt.c`). Other mic models may give other levels:
+  check `ptt_stats.head_level` (read over SWD) idle and held.
+- **Timing:** a press must hold for 20 ms (two or three frames); a release mutes at once.
+- **Fail-safe:** if keypad frames stop for 100 ms (head unplugged, cable fault), PTT counts as released.
 
 **PTT clicks.** The hand mic's PTT switch clicks audibly, on press and on release. The press click is over before the
 press is debounced, so it is never sent. The release click reaches the audio 7-16 ms *before* the head reports the
@@ -248,21 +242,18 @@ release, so all audio is delayed by a 30 ms lookahead (`make MUTE_LOOKAHEAD_MS=�
 is still in that delay, fading out over 2 ms, which takes the click with it. Unmuting fades in over 5 ms. The cost
 is 30 ms of extra latency. `audio_stats.mute_cuts` counts the mutes that cut the delay.
 
-The device starts muted. Each change is reported to the host on an AudioControl **interrupt endpoint** (EP 0x82),
-so the OS mute state follows PTT without polling, and apps watching it (or a bridge to an app such as Mumble) can react.
+Each change is reported to the host on an AudioControl **interrupt endpoint** (EP 0x82), so the OS mute state follows
+PTT without polling.
 
-While PTT is enabled it owns mute: if the host or a user tries to mute or unmute the device in a way that disagrees
-with PTT, the device accepts the request, keeps its own state, and tells the host to read it again
-(after ~20 ms, because Linux caches the value it wrote only after the request completes). Build with `PTT_BUTTON=0`
-for an always-live microphone.
-The one exception is a call app using the HID telephony interface: during a call, muting or unmuting in the app is
-honoured (see [Calls](#calls-hid-telephony)).
+PTT owns mute: if the host tries to mute or unmute in a way that disagrees with PTT, the device accepts the request,
+keeps its own state, and tells the host to read it again (after ~20 ms, because Linux caches the value it wrote only
+after the request completes). The one exception is a call app using the HID telephony interface: during a call,
+muting or unmuting in the app is honoured (see [Calls](#calls-hid-telephony)).
 
 ## Calls (HID telephony)
 
 Call apps such as Microsoft Teams keep their **own** mute and largely ignore the OS microphone mute, so on its own the
-PTT button would leave Teams' mute icon out of step. With `HID_TELEPHONY=1` (the default, needs `PTT_BUTTON=1`) the device
-also presents a HID **telephony** interface, like a headset's call buttons (interrupt IN endpoint 0x83):
+PTT would leave Teams' mute icon out of step. The device therefore also presents a HID **telephony** interface, like a headset's call buttons (interrupt IN endpoint 0x83):
 
 | Report | Direction | Contents |
 |---|---|---|
@@ -292,11 +283,10 @@ On Linux it binds as a plain `hidraw` device (no input events), so nothing on th
 
 Tested with Teams on Windows 11. Teams accepts Phone Mute from this generic (non-certified) device, but missed presses
 that were only a few milliseconds long; it also sets Off-Hook for a few seconds when the device is plugged in, with no call.
-`HID_TELEPHONY=0` leaves the interface out (bcdDevice 3.04 instead of 3.05).
 
 ## Head link (FT-9700 head unit)
 
-With `HEAD_LINK=1` (the default, needs `HID_TELEPHONY=1`) the board also drives a Yaesu FT-9700 head unit (display,
+The board drives the Yaesu FT-9700 head unit (display,
 keypad, knobs, the microphone's keys) on **USART2: PA2 = TX to the head, PA3 = RX from the head, 19200 8N1** - the same
 wiring as [stm32-head-unit-interface](https://github.com/cureton/stm32-head-unit-interface). Check the head's serial
 levels suit the 3.3 V STM32 before connecting.
@@ -340,44 +330,22 @@ so it arrives on the same hidraw node as the keypad. The firmware gives it no me
 long hold) does is up to the host app. The OS ignores it, as it is a vendor-defined usage, not a system power key.
 
 Counters are in `head_uart_stats` (including `host_timeouts` and `host_releases`), `head_link_stats` and
-`power_button_stats` (read over SWD). bcdDevice is 3.09 with the head UART and power button (3.07 with
-`HEAD_LINK_LOOPBACK=1`).
+`power_button_stats` (read over SWD).
 Once the interface has an OUT endpoint, hosts send every output report there, including telephony's LED report 1; the
 firmware routes it by report ID.
 
-`HEAD_LINK_LOOPBACK=1` leaves the UART out and sends the host's output bytes straight back, to test the USB side alone:
-`tools/head_link_test.py --bytes 300000` loops a random stream and checks it comes back intact (about 31 kB/s).
-
 ## Source layout
 
-| File | Contents |
+| Directory | Contents |
 |---|---|
-| `bootloader/main.c` | HID bootloader: application check and start, flash erase/write, update protocol |
-| `common/boot_shared.h` | Flash layout, application header, boot request and protocol shared by both |
-| `ld/app.ld`, `ld/bootloader.ld` | Linker scripts: application from `0x08004000` with its header, bootloader in sector 0 |
-| `src/main.c` | Clocks, GPIO, USB init, main loop |
-| `src/audio_adc.c` | TIM2 / ADC1 / DMA capture, FIR decimator, sample FIFO |
-| `src/usb_descriptors.c` | UAC2 descriptors and class requests, status interrupt, streaming callbacks, packet sizing |
-| `src/usb_audio.h` | UAC2 constants, entity IDs and audio format parameters |
-| `src/ptt.c` | Push-to-talk from the head's mic PTT level (or PA0 without the head): threshold, debounce, device-side mute |
-| `src/hid_telephony.c` | HID telephony interface: call state from the app, Phone Mute presses, mute adoption |
-| `src/head_link.c` | Head link on the HID interface (vendor report 2) |
-| `src/head_uart.c` | USART2 to the head: double-buffered display refresh, keypad bytes to the host |
-| `src/power_button.c` | Power button on PA0: debounce, HID input report 3 |
-| `src/trace.c` | RAM event log for debugging host interaction |
-| `src/app_header.c` | The application header the bootloader checks |
-| `src/boot_entry.c` | Feature report 4: reset into the bootloader |
-| `src/audio_ep_next_frame.h` | Schedules isochronous IN packets for the correct odd/even frame |
-| `src/usb_in_ep.h` | Safe "IN endpoint free" test for main-loop writers (see below) |
-| `tools/head_link_test.py` | Host-side loopback test for the head link (`HEAD_LINK_LOOPBACK=1` build) |
-| `tools/head_display.py` | Sends display frames to the head and prints keypad frames |
-| `tools/power_button.py` | Prints power button presses and releases |
-| `tools/fw_update.py` | Updates the application over USB through the bootloader |
-| `tools/fw_update.html` | The same as a single web page (WebHID, Chrome/Edge) |
-| `tools/app_image.py` | Post-link step: fills in the application header's size and CRC |
-| `tools/fw_version.py` | Prints the application's `bcdDevice` from a built image (release tag check) |
-| `.github/workflows/firmware.yml` | CI build; GitHub Release on a `v<version>` tag |
-| `tools/70-radio-head.rules` | udev rule giving users access to the application and bootloader hidraw nodes |
+| `src/` | The application: audio capture and USB audio, PTT, HID telephony, head link and UART, power button, bootloader entry |
+| `bootloader/` | The HID bootloader in flash sector 0 |
+| `common/` | What the bootloader and the application share: flash layout, application header, update protocol |
+| `ld/` | Linker scripts for the application (from `0x08004000`) and the bootloader |
+| `tools/` | Host tools: firmware update (script and web page), head display test, power button monitor, build helpers, udev rule |
+| `docs/` | README diagrams |
+| `.github/workflows/` | CI build and releases |
+| `libopencm3/` | The [libopencm3](https://github.com/libopencm3/libopencm3) submodule |
 
 ### Note on libopencm3's IN completion handling
 

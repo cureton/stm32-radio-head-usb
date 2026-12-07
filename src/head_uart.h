@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /*
- * Serial link to the FT-9700 head unit (HEAD_LINK=1, no loopback):
+ * Serial link to the FT-9700 head unit:
  * USART2, PA2 = TX to the head, PA3 = RX from the head, 19200 8N1, the same
  * wiring as the stm32-head-unit-interface adapter.
  *

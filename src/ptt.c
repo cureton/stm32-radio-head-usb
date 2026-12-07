@@ -1,15 +1,11 @@
 #include <libopencm3/cm3/nvic.h>
 #include <libopencm3/cm3/systick.h>
-#include <libopencm3/stm32/gpio.h>
 #include <libopencm3/stm32/rcc.h>
 
 #include "ptt.h"
 #include "usb_descriptors.h"
 #include "trace.h"
-
-#if PTT_FROM_HEAD
 #include "head_uart.h"
-#endif
 
 volatile struct ptt_stats ptt_stats;
 
@@ -22,8 +18,6 @@ void sys_tick_handler(void)
 {
     systick_ms++;
 }
-
-#if PTT_FROM_HEAD
 
 /*
  * The head samples the hand mic's PTT line and reports it as a 7-bit level
@@ -72,26 +66,6 @@ static void ptt_input_init(void)
 {
     /* Nothing to set up: head_uart_init() starts the keypad stream. */
 }
-
-#else /* PA0 button */
-
-#define PTT_PORT        GPIOA
-#define PTT_PIN         GPIO0
-#define PTT_DEBOUNCE_MS 10
-
-static bool read_raw_pressed(void)
-{
-    return gpio_get(PTT_PORT, PTT_PIN) == 0;
-}
-
-static void ptt_input_init(void)
-{
-    rcc_periph_clock_enable(RCC_GPIOA);
-    /* KEY shorts PA0 to GND; no external pull-up on the Black Pill. */
-    gpio_mode_setup(PTT_PORT, GPIO_MODE_INPUT, GPIO_PUPD_PULLUP, PTT_PIN);
-}
-
-#endif /* PTT_FROM_HEAD */
 
 void ptt_init(void)
 {

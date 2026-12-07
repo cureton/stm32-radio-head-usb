@@ -10,15 +10,8 @@
  *   Input report 3 (EP 0x83 IN, or GET_REPORT): [3, bit 0 = pressed]
  *
  * Sent on every debounced press and release. The firmware gives the button
- * no meaning of its own: the host app decides what a press does. Only built
- * with the head UART; without it PA0 is the PTT button (ptt.h).
+ * no meaning of its own: the host app decides what a press does.
  */
-
-#if defined(HEAD_LINK) && !defined(HEAD_LINK_LOOPBACK)
-#define POWER_BUTTON 1
-#else
-#define POWER_BUTTON 0
-#endif
 
 #define POWER_BUTTON_REPORT_ID  3
 #define POWER_BUTTON_REPORT_LEN 2       /* with the report ID */

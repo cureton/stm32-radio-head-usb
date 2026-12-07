@@ -1,5 +1,3 @@
-#ifdef HID_TELEPHONY
-
 #include <stddef.h>
 
 #include <libopencm3/usb/hid.h>
@@ -11,21 +9,13 @@
 #include "trace.h"
 #include "ptt.h"
 #include "usb_in_ep.h"
-#ifdef HEAD_LINK
 #include "head_link.h"
-#endif
 
 #define HID_REPORT_ID       1
 #define HID_REPORT_LEN      2       /* report ID + one byte of bits */
-#ifdef HEAD_LINK
 #define HID_EP_MAX_PACKET   64      /* head link reports are 64 with the ID */
 #define HID_EP_INTERVAL     1       /* ms: keypad latency, link throughput */
 #define HID_NUM_EPS         2       /* + interrupt OUT for the head link */
-#else
-#define HID_EP_MAX_PACKET   8
-#define HID_EP_INTERVAL     4
-#define HID_NUM_EPS         1
-#endif
 
 /* Input bits */
 #define IN_HOOK_SWITCH      (1u << 0)
@@ -86,9 +76,7 @@ static const uint8_t hid_report_desc[] = {
     0x95, 0x05,         /*   Report Count (5) */
     0x91, 0x01,         /*   Output (Const): padding */
     0xC0,               /* End Collection */
-#ifdef HEAD_LINK
     HEAD_LINK_REPORT_DESC,
-#endif
 };
 
 static const struct {
@@ -118,7 +106,6 @@ static const struct usb_endpoint_descriptor hid_ep[] = { {
     .bmAttributes     = USB_ENDPOINT_ATTR_INTERRUPT,
     .wMaxPacketSize   = HID_EP_MAX_PACKET,
     .bInterval        = HID_EP_INTERVAL,
-#ifdef HEAD_LINK
 }, {
     .bLength          = USB_DT_ENDPOINT_SIZE,
     .bDescriptorType  = USB_DT_ENDPOINT,
@@ -126,7 +113,6 @@ static const struct usb_endpoint_descriptor hid_ep[] = { {
     .bmAttributes     = USB_ENDPOINT_ATTR_INTERRUPT,
     .wMaxPacketSize   = HID_EP_MAX_PACKET,
     .bInterval        = HID_EP_INTERVAL,
-#endif
 } };
 
 const struct usb_interface_descriptor hid_tel_iface[] = { {
@@ -312,7 +298,6 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
         return USBD_REQ_HANDLED;
 
     case USB_HID_REQ_TYPE_SET_REPORT:
-#ifdef HEAD_LINK
         if (report_type == USB_HID_REPORT_TYPE_FEATURE &&
             report_id == BOOT_ENTRY_REPORT_ID) {
             return boot_entry_set_report(*buf, *len, complete)
@@ -326,7 +311,6 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
             head_link_host_report(*buf + 1, *len - 1);
             return USBD_REQ_HANDLED;
         }
-#endif
         if (report_type != USB_HID_REPORT_TYPE_OUTPUT ||
             report_id != HID_REPORT_ID) {
             return USBD_REQ_NOTSUPP;
@@ -335,14 +319,12 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
                                                : USBD_REQ_NOTSUPP;
 
     case USB_HID_REQ_TYPE_GET_REPORT:
-#ifdef HEAD_LINK
         if (report_id == HEAD_LINK_REPORT_ID &&
             report_type == USB_HID_REPORT_TYPE_INPUT) {
             /* *buf is libopencm3's control buffer (128 bytes). */
             *len = head_link_get_report(*buf, *len);
             return USBD_REQ_HANDLED;
         }
-#if POWER_BUTTON
         if (report_id == POWER_BUTTON_REPORT_ID &&
             report_type == USB_HID_REPORT_TYPE_INPUT) {
             reply[0] = POWER_BUTTON_REPORT_ID;
@@ -353,8 +335,6 @@ hid_control_request(usbd_device *dev, struct usb_setup_data *req,
             }
             return USBD_REQ_HANDLED;
         }
-#endif
-#endif
         if (report_id != HID_REPORT_ID) {
             return USBD_REQ_NOTSUPP;
         }
@@ -395,9 +375,7 @@ void hid_tel_set_config(usbd_device *dev)
     /* libopencm3 sizes the TX FIFO as max_size / 4 words. */
     usbd_ep_setup(dev, EP_HID_IN, USB_ENDPOINT_ATTR_INTERRUPT,
                   HID_EP_MAX_PACKET, NULL);
-#ifdef HEAD_LINK
     head_link_set_config(dev);
-#endif
     txq_count = 0;
     configured = true;
 }
@@ -409,9 +387,7 @@ void hid_tel_reset(void)
     hid_tel_stats.leds = 0;
     txq_count = 0;
     press_held = false;
-#ifdef HEAD_LINK
     head_link_reset();
-#endif
 }
 
 void hid_tel_sof(void)
@@ -486,5 +462,3 @@ void hid_tel_poll(usbd_device *dev)
     last_change_ms = now_ms;
     next_check_ms = now_ms + PRESS_HOLD_MS + PRESS_WAIT_MS;
 }
-
-#endif /* HID_TELEPHONY */

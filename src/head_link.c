@@ -1,5 +1,3 @@
-#ifdef HEAD_LINK
-
 #include <stdbool.h>
 #include <string.h>
 
@@ -10,9 +8,7 @@
 #include "hid_telephony.h"
 #include "usb_descriptors.h"
 #include "usb_in_ep.h"
-#ifndef HEAD_LINK_LOOPBACK
 #include "head_uart.h"
-#endif
 
 /*
  * Everything here runs from usbd_poll() or the main loop (the USB driver is
@@ -51,12 +47,8 @@ uint16_t head_link_send(const uint8_t *data, uint16_t len)
 /* A report's payload from the host, bound for the head. */
 static void to_head(const uint8_t *data, uint16_t len)
 {
-#ifdef HEAD_LINK_LOOPBACK
-    head_link_stats.dropped += len - head_link_send(data, len);
-#else
     /* One whole display frame per report; the UART keeps refreshing it. */
     head_uart_set_frame(data, len);
-#endif
 }
 
 /* An output report after its ID: length byte, then data. */
@@ -128,7 +120,6 @@ void head_link_poll(usbd_device *dev)
         return;
     }
 
-#if POWER_BUTTON
     /* A button change goes before stream data: it is tiny and rare. */
     {
         static uint8_t power[POWER_BUTTON_REPORT_LEN] __attribute__((aligned(4)));
@@ -141,7 +132,6 @@ void head_link_poll(usbd_device *dev)
             return;     /* the endpoint is busy until this one goes */
         }
     }
-#endif
 
     /* EP 0x83 is shared: telephony (polled first) wins when both wait. */
     if (tx_count && usb_in_ep_free(EP_HID_IN)) {
@@ -168,5 +158,3 @@ void head_link_poll(usbd_device *dev)
         usbd_ep_nak_set(dev, EP_HID_OUT, 0);
     }
 }
-
-#endif /* HEAD_LINK */

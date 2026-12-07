@@ -29,38 +29,10 @@ endif
 MUTE_LOOKAHEAD_MS ?= 30
 TGT_CFLAGS += -DAUDIO_MUTE_LOOKAHEAD_MS=$(MUTE_LOOKAHEAD_MS)
 
-# PTT on the Black Pill KEY button (PA0): held = unmuted, released = muted,
-# reported to the host via the AudioControl status interrupt. On by default;
-# `make PTT_BUTTON=0` keeps the mic always live. `make clean` when changing.
-PTT_BUTTON ?= 1
-ifeq ($(PTT_BUTTON),1)
-TGT_CFLAGS += -DPTT_BUTTON
-endif
-
-# HID telephony interface (Phone Mute / Hook Switch, LED Mute / Off-Hook) so
-# call apps such as Teams follow the PTT. Needs PTT_BUTTON=1. On by default;
-# `make HID_TELEPHONY=0` to leave it out. `make clean` when changing.
-HID_TELEPHONY ?= 1
-ifeq ($(PTT_BUTTON)$(HID_TELEPHONY),11)
-TGT_CFLAGS += -DHID_TELEPHONY
 # RAM event log of PTT / HID / UAC mute traffic, read over SWD (trace.h).
 EVENT_TRACE ?= 1
 ifeq ($(EVENT_TRACE),1)
 TGT_CFLAGS += -DEVENT_TRACE
-endif
-# Head link: the FT-9700 head unit on USART2 (PA2 TX, PA3 RX, 19200 8N1),
-# carried on a vendor HID collection (report 2 on EP 0x83 IN / EP 0x03 OUT,
-# see head_link.h and head_uart.h). Needs the HID interface above.
-# HEAD_LINK_LOOPBACK=1 leaves the UART out and echoes host bytes back, to test
-# the USB side alone. `make clean` when changing either.
-HEAD_LINK ?= 1
-HEAD_LINK_LOOPBACK ?= 0
-ifeq ($(HEAD_LINK),1)
-TGT_CFLAGS += -DHEAD_LINK
-ifeq ($(HEAD_LINK_LOOPBACK),1)
-TGT_CFLAGS += -DHEAD_LINK_LOOPBACK
-endif
-endif
 endif
 
 # TODO - you will need to edit these two lines!
