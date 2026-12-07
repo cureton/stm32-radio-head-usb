@@ -8,7 +8,8 @@ over USB. All connections are to the head's own link to the radio body. The comp
 - a **HID head link** that sends display frames to the head and receives its key, knob and PTT frames, plus the
   head's power button.
 
-No drivers needed. The application is updated over USB through a HID bootloader, from a script or a web page (see
+No drivers needed. The application is updated over USB through a HID bootloader, from a script or a
+[web page](https://cureton.github.io/stm32-radio-head-usb/tools/fw_update.html) (see
 [Firmware update](#firmware-update-over-usb-hid-bootloader)).
 
 ![Hand mic plugged into an FT-9700 head unit, whose link to the radio body (TX, RX, mic audio, power button, ground) is wired to a Black Pill board, connected over USB to a computer](docs/hardware.svg)
@@ -144,9 +145,11 @@ bootloader, `--boot` starts the application again. The bootloader is a plain ven
 any OS; the tool is Linux only (hidraw) and needs access to the hidraw nodes: install `tools/70-radio-head.rules` in
 `/etc/udev/rules.d/`.
 
-**From a web page:** `tools/fw_update.html` does the same in Chrome or Edge (WebHID; Firefox and Safari have none). It is
-one self-contained file: open it from disk (or any https or localhost URL), drop `microphone.bin` on it and press
-Update. The browser asks you to choose the device; the first time, it asks again for the bootloader when the board
+**From a web page:** open the **[web updater](https://cureton.github.io/stm32-radio-head-usb/tools/fw_update.html)** in
+Chrome or Edge (WebHID; Firefox and Safari have none), drop the application `.bin` on it (`radio-head-app-<version>.bin`
+from the [latest release](https://github.com/cureton/stm32-radio-head-usb/releases/latest), or `src/microphone.bin` from
+a build) and press Update. The page is `tools/fw_update.html`, one self-contained file: it also works opened from disk
+or any other https or localhost URL. The browser asks you to choose the device; the first time, it asks again for the bootloader when the board
 restarts as one. On Linux the browser needs the same udev rule.
 
 Flash layout: the bootloader is in sector 0 (16 KB at `0x08000000`), the application in the rest (496 KB from
