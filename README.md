@@ -57,14 +57,34 @@ sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi make openocd gdb-mult
 ```
 
 ```sh
-git clone --recurse-submodules https://github.com/cureton/stm32-microphone.git
-cd stm32-microphone
+git clone --recurse-submodules https://github.com/cureton/stm32-radio-head-usb.git
+cd stm32-radio-head-usb
 make -C libopencm3 TARGETS=stm32/f4      # once
 make -C bootloader                       # builds bootloader/bootloader.elf
 make -C src                              # builds src/microphone.elf / .bin
 ```
 
 The application is linked to run behind the bootloader (from `0x08004000`), so a board needs both; see below.
+
+### Releases (GitHub Actions)
+
+`.github/workflows/firmware.yml` builds the bootloader and the application (default options) on every push to `main` and every pull request; the files are downloadable from the run's page. To make a release, tag the commit with the application's version, which is its USB `bcdDevice` (`src/usb_descriptors.c`, 3.09 for the default build):
+
+```sh
+git tag v3.09 && git push origin v3.09
+```
+
+The workflow checks that the tag matches (`tools/fw_version.py` reads `bcdDevice` from the built image) and creates a GitHub Release with:
+
+| File | Use |
+|------|-----|
+| `radio-head-app-<version>.bin` | update over USB (`tools/fw_update.html` or `tools/fw_update.py`) |
+| `radio-head-full-<version>.bin` | bootloader + application, for a blank board over ST-Link at `0x08000000` |
+| `radio-head-bootloader.bin` | the bootloader alone |
+| `.elf` files | debugging |
+| `fw_update.html`, `SHA256SUMS` | the web updater; checksums |
+
+CI uses Ubuntu's `gcc-arm-none-eabi`, so its binaries are not byte-identical to a local build with another compiler version.
 
 ### Test tone
 
@@ -339,6 +359,8 @@ firmware routes it by report ID.
 | `tools/fw_update.py` | Updates the application over USB through the bootloader |
 | `tools/fw_update.html` | The same as a single web page (WebHID, Chrome/Edge) |
 | `tools/app_image.py` | Post-link step: fills in the application header's size and CRC |
+| `tools/fw_version.py` | Prints the application's `bcdDevice` from a built image (release tag check) |
+| `.github/workflows/firmware.yml` | CI build; GitHub Release on a `v<version>` tag |
 | `tools/70-radio-head.rules` | udev rule giving users access to the application and bootloader hidraw nodes |
 
 ### Note on libopencm3's IN completion handling
