@@ -17,13 +17,15 @@ Needs read/write access to the hidraw node (the plugdev udev rule).
 """
 
 import argparse
+import glob
 import os
 import select
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from head_link_test import find_device, REPORT_ID, CHUNK_MAX  # noqa: E402
+VID_PID = "00001209:00000002"
+REPORT_ID = 2
+CHUNK_MAX = 62             # report 2: length byte + up to 62 data bytes
 
 FRAME_LEN = 42
 KEY_FRAME_LEN = 13
@@ -36,6 +38,22 @@ FRAME_OFF = bytes([0x80] + [0x00] * (FRAME_LEN - 1))
 
 # Keepalive: well inside the firmware's 1.5 s timeout.
 RESEND_S = 0.5
+
+
+def find_device():
+    """The hidraw node of our device whose report descriptor has report 2."""
+    for node in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            with open(os.path.join(node, "device/uevent")) as f:
+                uevent = f.read()
+            with open(os.path.join(node, "device/report_descriptor"), "rb") as f:
+                rdesc = f.read()
+        except OSError:
+            continue
+        if f"HID_ID=0003:{VID_PID}" in uevent.upper() and \
+                bytes([0x85, REPORT_ID]) in rdesc:
+            return "/dev/" + os.path.basename(node)
+    return None
 
 
 def send_frame(fd, frame):
