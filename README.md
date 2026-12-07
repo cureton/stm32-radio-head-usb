@@ -225,12 +225,18 @@ With `PTT_BUTTON=1` (the default) push-to-talk drives the Mute control: held = u
   as a 7-bit level in byte 2 of each keypad frame (measured with an HM-48 mic: `0x7f` released, `0x0c`-`0x0d` held;
   other mic models may differ, so check `ptt_stats.head_level` idle and held and adjust the thresholds if needed). The
   firmware picks it out of the stream itself, so PTT works whether or not anything on the host reads the keypad. It is
-  thresholded with hysteresis (`PTT_HEAD_PRESS_BELOW` / `PTT_HEAD_RELEASE_ABOVE` in `src/ptt.c`) and must hold for 20 ms
-  (two or three frames). If keypad frames stop for 100 ms (head unplugged, cable fault), PTT counts as released, so a
+  thresholded with hysteresis (`PTT_HEAD_PRESS_BELOW` / `PTT_HEAD_RELEASE_ABOVE` in `src/ptt.c`); a press must hold
+  for 20 ms (two or three frames), a release mutes at once. If keypad frames stop for 100 ms (head unplugged, cable fault), PTT counts as released, so a
   fault never leaves the mic live. PA0 is not used.
   `ptt_stats` (read over SWD) shows the last level, presses and releases.
 - **Without the head** (`HEAD_LINK=0`): a button on **PA0** (the board's KEY button, or any switch that pulls PA0 to
   GND).
+
+**PTT clicks.** The hand mic's PTT switch clicks audibly, on press and on release. The press click is over before the
+press is debounced, so it is never sent. The release click reaches the audio 7-16 ms *before* the head reports the
+release, so all audio is delayed by a 30 ms lookahead (`make MUTE_LOOKAHEAD_MS=…`, 0 turns it off): a mute drops what
+is still in that delay, fading out over 2 ms, which takes the click with it. Unmuting fades in over 5 ms. The cost
+is 30 ms of extra latency. `audio_stats.mute_cuts` counts the mutes that cut the delay.
 
 The device starts muted. Each change is reported to the host on an AudioControl **interrupt endpoint** (EP 0x82),
 so the OS mute state follows PTT without polling, and apps watching it (or a bridge to an app such as Mumble) can react.

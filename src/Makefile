@@ -22,6 +22,13 @@ ifneq ($(filter-out 0,$(DEEMPHASIS_US)),)
 TGT_CFLAGS += -DAUDIO_DEEMPHASIS_US=$(DEEMPHASIS_US)
 endif
 
+# Mute lookahead: audio is delayed MUTE_LOOKAHEAD_MS so that a mute (PTT
+# release) also drops the audio just before it, where the hand mic's PTT
+# release click is. Adds that much latency; 0 turns it off. `make clean`
+# when changing.
+MUTE_LOOKAHEAD_MS ?= 30
+TGT_CFLAGS += -DAUDIO_MUTE_LOOKAHEAD_MS=$(MUTE_LOOKAHEAD_MS)
+
 # PTT on the Black Pill KEY button (PA0): held = unmuted, released = muted,
 # reported to the host via the AudioControl status interrupt. On by default;
 # `make PTT_BUTTON=0` keeps the mic always live. `make clean` when changing.
