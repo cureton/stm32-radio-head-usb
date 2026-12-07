@@ -50,6 +50,27 @@
 
 #define TEST_TONE_HZ        1000.0f
 
+/*
+ * Mute gate. Every output sample passes through a delay line of
+ * AUDIO_MUTE_LOOKAHEAD_MS before the FIFO. When the gain drops to 0 (PTT
+ * released, or the host mutes), what is still in the delay line is faded out
+ * and dropped, so a mute takes effect on audio captured that long before it
+ * was asked for. This removes the hand mic's PTT release click, which
+ * reaches the audio 7-16 ms before the head reports the release
+ * (measured, HM-48 on the FT-9700 head). The cost is the same added latency
+ * on all audio. Unmuting (and any volume change) ramps the gain over
+ * GATE_FADE_IN_MS; the press click is already over by the time the press is
+ * debounced (ptt.c). `make MUTE_LOOKAHEAD_MS=0` removes the delay line; the
+ * fades stay.
+ */
+#ifndef AUDIO_MUTE_LOOKAHEAD_MS
+#define AUDIO_MUTE_LOOKAHEAD_MS 0
+#endif
+#define GATE_DELAY_SAMPLES  (AUDIO_SAMPLE_RATE_HZ / 1000 * AUDIO_MUTE_LOOKAHEAD_MS)
+#define GATE_CUT_FADE       (AUDIO_SAMPLE_RATE_HZ / 1000 * 2)   /* 2 ms */
+#define GATE_FADE_IN_MS     5
+#define GATE_FADE_IN        (AUDIO_SAMPLE_RATE_HZ / 1000 * GATE_FADE_IN_MS)
+
 #ifdef AUDIO_DEEMPHASIS_US
 /* Optional de-emphasis: one-pole low-pass, -6 dB/octave above
  * 1 / (2 pi tau), normalised to 0 dB at DEEMPH_REF_HZ. */
@@ -85,6 +106,16 @@ static float deemph_y;
 
 /* Host-controlled gain (USB Feature Unit mute/volume), linear. */
 static volatile float out_gain = 1.0f;
+
+/* Mute gate (ISR only): the gain actually applied, ramping towards
+ * out_gain, and the delay line. */
+static float gate_gain;
+static float gate_step;
+static float gate_target;
+#if GATE_DELAY_SAMPLES > 0
+static float gate_buf[GATE_DELAY_SAMPLES];
+static unsigned gate_pos;
+#endif
 
 #ifdef AUDIO_TEST_TONE
 static float tone_phase;
@@ -165,11 +196,61 @@ static int16_t clamp_pcm(float y)
     return (int16_t)lrintf(y);
 }
 
+/* Once per block: follow the host gain. A drop to 0 cuts the delay line. */
+static void gate_update(float target)
+{
+    if (target == gate_target) {
+        return;
+    }
+    if (target == 0.0f) {
+        gate_gain = 0.0f;
+        gate_step = 0.0f;
+#if GATE_DELAY_SAMPLES > 0
+        /* Oldest first: fade over GATE_CUT_FADE samples, then silence. */
+        for (unsigned k = 0; k < GATE_DELAY_SAMPLES; k++) {
+            float keep = k < GATE_CUT_FADE
+                ? 1.0f - (float)(k + 1) / (float)GATE_CUT_FADE : 0.0f;
+            gate_buf[(gate_pos + k) % GATE_DELAY_SAMPLES] *= keep;
+        }
+#endif
+        audio_stats.mute_cuts++;
+    } else {
+        gate_step = fabsf(target - gate_gain) / (float)GATE_FADE_IN;
+    }
+    gate_target = target;
+}
+
+/* One output sample (before gain) through the ramp and the delay line. */
+static int16_t gate_sample(float v)
+{
+    if (gate_gain < gate_target) {
+        gate_gain += gate_step;
+        if (gate_gain > gate_target) {
+            gate_gain = gate_target;
+        }
+    } else if (gate_gain > gate_target) {
+        gate_gain -= gate_step;
+        if (gate_gain < gate_target) {
+            gate_gain = gate_target;
+        }
+    }
+    v *= gate_gain;
+#if GATE_DELAY_SAMPLES > 0
+    float out = gate_buf[gate_pos];
+    gate_buf[gate_pos] = v;
+    if (++gate_pos == GATE_DELAY_SAMPLES) {
+        gate_pos = 0;
+    }
+    v = out;
+#endif
+    return clamp_pcm(v);
+}
+
 static void process_block(const volatile uint16_t *src)
 {
     uint16_t lo = audio_stats.adc_min;
     uint16_t hi = audio_stats.adc_max;
-    const float gain = out_gain;
+    gate_update(out_gain);
 
     for (unsigned i = 0; i < ADC_HALF_SAMPLES; i++) {
         uint16_t raw = src[i];
@@ -213,14 +294,14 @@ static void process_block(const volatile uint16_t *src)
 
 #ifdef AUDIO_TEST_TONE
         (void)y;
-        fifo_push(clamp_pcm(sinf(tone_phase) * 30000.0f * gain));
+        fifo_push(gate_sample(sinf(tone_phase) * 30000.0f));
         tone_phase += 2.0f * (float)M_PI * TEST_TONE_HZ /
                       (float)AUDIO_SAMPLE_RATE_HZ;
         if (tone_phase >= 2.0f * (float)M_PI) {
             tone_phase -= 2.0f * (float)M_PI;
         }
 #else
-        fifo_push(clamp_pcm(y * ADC_TO_PCM_GAIN * gain));
+        fifo_push(gate_sample(y * ADC_TO_PCM_GAIN));
 #endif
         audio_stats.samples_out++;
     }
@@ -358,6 +439,16 @@ void audio_adc_start(void)
 #endif
 #ifdef AUDIO_TEST_TONE
     tone_phase = 0.0f;
+#endif
+    /* Start silent and fade in to the current gain. */
+    gate_gain = 0.0f;
+    gate_target = 0.0f;
+    gate_step = 0.0f;
+#if GATE_DELAY_SAMPLES > 0
+    for (unsigned k = 0; k < GATE_DELAY_SAMPLES; k++) {
+        gate_buf[k] = 0.0f;
+    }
+    gate_pos = 0;
 #endif
     audio_stats.adc_min = 0xffff;
     audio_stats.adc_max = 0;

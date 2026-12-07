@@ -39,6 +39,7 @@ struct audio_stats {
     uint32_t pkt_long;          /* packets sent with N+1 samples         */
     uint16_t adc_min;           /* raw ADC min/max since start           */
     uint16_t adc_max;
+    uint32_t mute_cuts;         /* mutes that dropped the gate delay line */
 };
 
 extern volatile struct audio_stats audio_stats;
@@ -47,7 +48,9 @@ void audio_adc_init(void);
 void audio_adc_start(void);
 void audio_adc_stop(void);
 
-/* Linear output gain applied after filtering (0 = mute, 1 = unity). */
+/* Linear output gain applied after filtering (0 = mute, 1 = unity).
+ * Changes ramp in; a change to 0 also drops the last
+ * AUDIO_MUTE_LOOKAHEAD_MS of audio not yet sent (see audio_adc.c). */
 void audio_adc_set_gain(float gain);
 
 /* Number of output samples waiting in the FIFO. */

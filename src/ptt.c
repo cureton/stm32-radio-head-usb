@@ -42,7 +42,7 @@ void sys_tick_handler(void)
 /* No keypad frame for this long (head unplugged, cable fault): released, so
  * a fault never leaves the mic live. Frames normally come every ~10 ms. */
 #define PTT_HEAD_STALE_MS       100
-/* Two to three frames must agree before a change is accepted. */
+/* A press must hold for two to three frames before it is accepted. */
 #define PTT_DEBOUNCE_MS         20
 
 static bool raw_pressed_state;
@@ -124,8 +124,11 @@ void ptt_poll(void)
         same_count = 0;
         return;
     }
-    /* Accept a new level only after it has held for the debounce time. */
-    if (++same_count < PTT_DEBOUNCE_MS) {
+    /* A press is accepted only after it has held for the debounce time. A
+     * release is accepted at once: muting early is safe, and the sooner it
+     * mutes, the less of the PTT release click gets through (the audio
+     * mute lookahead, audio_adc.c, covers the rest). */
+    if (raw_pressed && ++same_count < PTT_DEBOUNCE_MS) {
         return;
     }
     same_count = 0;
